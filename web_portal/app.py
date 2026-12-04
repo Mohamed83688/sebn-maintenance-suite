@@ -6732,4 +6732,11 @@ def server_error(e):
 
 
 if __name__ == '__main__':
-    app.run(debug=True, port=5000)
+    port = int(os.environ.get('PORT', 5000))
+    use_https = os.environ.get('SEBN_HTTPS', '1').lower() not in ('0', 'false', 'no')
+    ssl_ctx = None
+    if use_https:
+        from core.ssl_helper import ensure_ssl_certs
+        ssl_ctx = ensure_ssl_certs()
+        app.config['SESSION_COOKIE_SECURE'] = True
+    app.run(host='0.0.0.0', port=port, debug=True, ssl_context=ssl_ctx)
