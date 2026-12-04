@@ -72,7 +72,8 @@
     background: #FFFFFF;
     border: 1.5px solid var(--border);
     border-radius: var(--radius-sm);
-    color: var(--text);
+    color: #0F172A;
+    color-scheme: light;
     font-size: 13px;
     font-family: inherit;
     padding: 10px 14px;
@@ -81,15 +82,67 @@
     box-sizing: border-box;
 }
 .form-field .ctrl:focus { border-color: #ef4444; box-shadow: 0 0 0 3px rgba(220,38,38,0.12); }
-.form-field .ctrl option { background: #1E293B; }
+.form-field .ctrl option,
+.form-field .ctrl optgroup {
+    background: #FFFFFF;
+    color: #0F172A;
+}
+
+.equip-search-wrap {
+    position: relative;
+    margin-bottom: 8px;
+}
+.equip-search-wrap i {
+    position: absolute;
+    left: 12px;
+    top: 50%;
+    transform: translateY(-50%);
+    color: var(--text-dim, #64748B);
+    font-size: 12px;
+}
+.equip-search-input {
+    padding-left: 34px !important;
+    font-size: 12.5px !important;
+    background: #F8FAFC !important;
+}
 
 textarea.ctrl { resize: vertical; min-height: 130px; }
 
 .type-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; }
-.type-radio { display: none; }
+@media (max-width: 640px) {
+    .type-grid { grid-template-columns: repeat(2, 1fr); }
+    .anomaly-form-body { padding: 18px 16px; }
+    .anomaly-footer { padding: 14px 16px; flex-wrap: wrap; gap: 10px; }
+    .anomaly-hero { flex-direction: column; align-items: flex-start; padding: 18px 20px; }
+}
+.type-radio {
+    position: absolute;
+    opacity: 0;
+    width: 1px;
+    height: 1px;
+    margin: 0;
+    pointer-events: none;
+}
+.type-grid.invalid-ring {
+    padding: 6px;
+    border-radius: 12px;
+    border: 1.5px solid #DC2626;
+    background: #FEF2F2;
+}
+#anomaly-client-error {
+    display: none;
+    background: #FEF2F2;
+    color: #991B1B;
+    border: 1px solid #FECACA;
+    border-radius: 8px;
+    padding: 10px 14px;
+    font-size: 12.5px;
+    font-weight: 700;
+}
 .type-label {
     display: flex; flex-direction: column; align-items: center; gap: 6px;
     padding: 14px 10px;
+    background: #FFFFFF;
     border: 1px solid var(--border);
     border-radius: 10px;
     cursor: pointer;
@@ -99,11 +152,12 @@ textarea.ctrl { resize: vertical; min-height: 130px; }
 }
 .type-label i { font-size: 18px; color: var(--text-dim); }
 .type-radio:checked + .type-label {
-    border-color: #ef4444;
-    background: rgba(220,38,38,0.1);
-    color: #f87171;
+    border-color: #DC2626;
+    background: #FEF2F2;
+    color: #B91C1C;
+    box-shadow: 0 0 0 2px rgba(220, 38, 38, 0.14);
 }
-.type-radio:checked + .type-label i { color: #ef4444; }
+.type-radio:checked + .type-label i { color: #DC2626; }
 .type-label:hover { border-color: rgba(220,38,38,0.4); }
 
 .anomaly-footer {
@@ -145,16 +199,36 @@ textarea.ctrl { resize: vertical; min-height: 130px; }
             <i class="fa-solid fa-bell-exclamation" style="color:#ef4444;"></i>
             <h3>FORMULAIRE DE SIGNALEMENT</h3>
         </div>
-        <form method="POST" action="{{ url_for('anomaly_report') }}">
+        <form id="anomaly-form" method="POST" action="{{ url_for('anomaly_report') }}" novalidate>
             <div class="anomaly-form-body">
+                <div id="anomaly-client-error" role="alert"></div>
                 <!-- Machine ID -->
                 <div class="form-field">
-                    <label><i class="fa-solid fa-gears"></i> Équipement / Machine *</label>
+                    <label for="anomaly-machine-select">
+                        <i class="fa-solid fa-gears"></i> Équipement / Machine *
+                        {% if machines %}
+                        <span style="font-weight:600; color:#64748B; text-transform:none; letter-spacing:0; margin-left:6px;">
+                            ({{ machines|length }} équipements disponibles)
+                        </span>
+                        {% endif %}
+                    </label>
                     {% if machines %}
-                    <select name="machine_id" class="ctrl" required>
+                    <div class="equip-search-wrap">
+                        <i class="fa-solid fa-magnifying-glass"></i>
+                        <input type="text" id="anomaly-equip-filter" class="ctrl equip-search-input"
+                               placeholder="Filtrer rapidement par ID, nom ou groupe..." autocomplete="off">
+                    </div>
+                    <select id="anomaly-machine-select" name="machine_id" class="ctrl" required>
                         <option value="">— Sélectionner la machine —</option>
-                        {% for m in machines %}
-                        <option value="{{ m.machine_id }}">{{ m.machine_id }} — {{ m.machine_name }}</option>
+                        {% for grp, grp_items in machines|groupby('group_name') %}
+                        <optgroup label="{{ grp or 'Général' }}">
+                            {% for m in grp_items %}
+                            <option value="{{ m.machine_id }}" data-group="{{ grp or 'Général' }}"
+                                    data-search="{{ (m.machine_id ~ ' ' ~ (m.machine_name or '') ~ ' ' ~ (grp or ''))|lower }}">
+                                {{ m.machine_id }}{% if m.machine_name and m.machine_name != m.machine_id %} — {{ m.machine_name }}{% endif %} ({{ grp or 'Général' }})
+                            </option>
+                            {% endfor %}
+                        </optgroup>
                         {% endfor %}
                     </select>
                     {% else %}
@@ -166,8 +240,8 @@ textarea.ctrl { resize: vertical; min-height: 130px; }
                 <!-- Anomaly Type Grid -->
                 <div class="form-field">
                     <label><i class="fa-solid fa-tags"></i> Type d'Anomalie *</label>
-                    <div class="type-grid">
-                        <input type="radio" name="anomaly_type" id="t1" class="type-radio" value="Panne Mécanique" required>
+                    <div class="type-grid" id="anomaly-type-grid">
+                        <input type="radio" name="anomaly_type" id="t1" class="type-radio" value="Panne Mécanique">
                         <label for="t1" class="type-label">
                             <i class="fa-solid fa-wrench"></i>
                             Panne Mécanique
@@ -213,10 +287,10 @@ textarea.ctrl { resize: vertical; min-height: 130px; }
                 </div>
 
                 <!-- Signataire Info -->
-                <div style="background: rgba(255,255,255,0.03); border: 1px solid var(--border); border-radius: 8px; padding: 12px 16px; display:flex; align-items:center; gap:12px;">
-                    <i class="fa-solid fa-user-shield" style="color:var(--text-dim); font-size:18px;"></i>
+                <div style="background: #F8FAFC; border: 1px solid var(--border); border-radius: 8px; padding: 12px 16px; display:flex; align-items:center; gap:12px;">
+                    <i class="fa-solid fa-user-shield" style="color:var(--primary, #2E008B); font-size:18px;"></i>
                     <div>
-                        <p style="font-size:12px; font-weight:700; color:var(--text);">{{ name }}</p>
+                        <p style="font-size:12px; font-weight:700; color:#0F172A;">{{ name }}</p>
                         <p style="font-size:11px; color:var(--text-dim);">Matricule: {{ matricule }} · Poste: {{ shift }}</p>
                     </div>
                 </div>
@@ -226,11 +300,98 @@ textarea.ctrl { resize: vertical; min-height: 130px; }
                 <a href="{{ url_for('pma_dashboard') }}" class="btn btn-glass">
                     <i class="fa-solid fa-xmark"></i> Annuler
                 </a>
-                <button type="submit" class="btn btn-anomaly">
+                <button type="submit" id="btn-submit-anomaly" class="btn btn-anomaly">
                     <i class="fa-solid fa-paper-plane"></i> Envoyer l'Alerte au Manager
                 </button>
             </div>
         </form>
     </div>
 </div>
+<script>
+(function() {
+    const filterInput = document.getElementById('anomaly-equip-filter');
+    const selectEl = document.getElementById('anomaly-machine-select');
+    const form = document.getElementById('anomaly-form');
+    const errBox = document.getElementById('anomaly-client-error');
+    const typeGrid = document.getElementById('anomaly-type-grid');
+    const submitBtn = document.getElementById('btn-submit-anomaly');
+
+    if (filterInput && selectEl) {
+        filterInput.addEventListener('keydown', function(e) {
+            if (e.key === 'Enter') {
+                e.preventDefault();
+                const firstVis = Array.from(selectEl.querySelectorAll('option')).find(o => o.value && !o.hidden);
+                if (firstVis) {
+                    selectEl.value = firstVis.value;
+                    selectEl.focus();
+                }
+            }
+        });
+        filterInput.addEventListener('input', function() {
+            const q = (this.value || '').trim().toLowerCase();
+            const optgroups = selectEl.querySelectorAll('optgroup');
+            optgroups.forEach(group => {
+                let visibleInGroup = 0;
+                group.querySelectorAll('option').forEach(opt => {
+                    const hay = (opt.getAttribute('data-search') || opt.textContent || '').toLowerCase();
+                    const match = !q || hay.includes(q);
+                    opt.hidden = !match;
+                    if (match) visibleInGroup++;
+                });
+                group.hidden = visibleInGroup === 0;
+            });
+        });
+    }
+
+    if (typeGrid) {
+        typeGrid.addEventListener('change', function() {
+            typeGrid.classList.remove('invalid-ring');
+            if (errBox) errBox.style.display = 'none';
+        });
+    }
+
+    if (form) {
+        form.addEventListener('submit', function(e) {
+            if (errBox) errBox.style.display = 'none';
+            if (typeGrid) typeGrid.classList.remove('invalid-ring');
+
+            const machField = form.querySelector('[name="machine_id"]');
+            const machVal = machField ? (machField.value || '').trim() : '';
+            const typeChecked = form.querySelector('input[name="anomaly_type"]:checked');
+            const descField = form.querySelector('[name="description"]');
+            const descVal = descField ? (descField.value || '').trim() : '';
+
+            let msg = '';
+            if (!machVal) {
+                msg = "Veuillez sélectionner ou saisir l'équipement / machine concerné.";
+                if (machField) machField.focus();
+            } else if (!typeChecked) {
+                msg = "Veuillez sélectionner un type d'anomalie.";
+                if (typeGrid) {
+                    typeGrid.classList.add('invalid-ring');
+                    typeGrid.scrollIntoView({ behavior: 'smooth', block: 'center' });
+                }
+            } else if (!descVal) {
+                msg = "Veuillez saisir une description détaillée de l'anomalie.";
+                if (descField) descField.focus();
+            }
+
+            if (msg) {
+                e.preventDefault();
+                if (errBox) {
+                    errBox.innerHTML = '<i class="fa-solid fa-circle-exclamation"></i> ' + msg;
+                    errBox.style.display = 'block';
+                    errBox.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+                }
+                return;
+            }
+
+            if (submitBtn) {
+                submitBtn.disabled = true;
+                submitBtn.innerHTML = '<i class="fa-solid fa-spinner fa-spin"></i> Envoi en cours...';
+            }
+        });
+    }
+})();
+</script>
 {% endblock %}

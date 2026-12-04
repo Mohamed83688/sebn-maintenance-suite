@@ -125,19 +125,27 @@ class AttendanceManager:
     # ── Technician Helpers ───────────────────────────────────────────────────
 
     def get_all_technicians(self) -> List[Dict[str, Any]]:
-        """Returns list of active technicians from the users table."""
+        """Returns list of active technicians from the users table (excludes resigned)."""
         with self._get_conn() as conn:
             cur = conn.cursor()
             cur.execute("""
                 SELECT id, name, matricule, shift, role, technician_level, is_active
                 FROM users
-                WHERE role = 'TECHNICIAN' OR role IS NULL
+                WHERE (role = 'TECHNICIAN' OR role IS NULL)
+                  AND COALESCE(employment_status, 'ACTIVE') != 'RESIGNED'
+                  AND COALESCE(is_active, 1) = 1
                 ORDER BY name ASC
             """)
             rows = [dict(r) for r in cur.fetchall()]
             if not rows:
-                # Fallback to any user with matricule
-                cur.execute("SELECT id, name, matricule, shift, role, technician_level, is_active FROM users ORDER BY name ASC")
+                # Fallback to any active user
+                cur.execute("""
+                    SELECT id, name, matricule, shift, role, technician_level, is_active
+                    FROM users
+                    WHERE COALESCE(employment_status, 'ACTIVE') != 'RESIGNED'
+                      AND COALESCE(is_active, 1) = 1
+                    ORDER BY name ASC
+                """)
                 rows = [dict(r) for r in cur.fetchall()]
             return rows
 

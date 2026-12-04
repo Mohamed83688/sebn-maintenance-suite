@@ -14,6 +14,11 @@
             <a href="{{ url_for('passation_export', pass_id=passation.id) }}" class="btn btn-primary btn-sm">
                 <i class="fa-solid fa-file-excel"></i> Télécharger Rapport Excel
             </a>
+            {% if is_admin %}
+            <button type="button" class="btn btn-danger btn-sm" onclick="document.getElementById('del-pass-detail-modal').classList.add('open')">
+                <i class="fa-solid fa-trash"></i> Supprimer
+            </button>
+            {% endif %}
         </div>
     </div>
 
@@ -89,4 +94,23 @@
     </div>
     {% endif %}
 </div>
+
+{% if is_admin %}
+<div class="modal-overlay" id="del-pass-detail-modal">
+    <div class="modal-box" style="max-width:450px;">
+        <div class="modal-close" onclick="document.getElementById('del-pass-detail-modal').classList.remove('open')"><i class="fa-solid fa-xmark"></i></div>
+        <h3 style="font-size:16px; font-weight:800; margin:0 0 8px;">Supprimer la passation #{{ passation.id }} ?</h3>
+        <p style="font-size:12px; color:var(--text-sec); margin-bottom:14px;">Les comptes techniciens, résultats d'examens et certificats resteront préservés.</p>
+        <div style="background:#F8FAFC; border:1px solid var(--border); border-radius:8px; padding:10px 12px; margin-bottom:16px; font-size:12.5px;">
+            <div><strong>Shift :</strong> {{ passation.shift }} &rarr; {{ passation.target_shift or 'Équipe suivante' }}</div>
+            <div style="margin-top:4px;"><strong>Responsable :</strong> {{ passation.technician_name }}</div>
+            <div style="margin-top:4px;"><strong>Date :</strong> {{ (passation.created_at or '')[:16]|replace('T',' ') }}</div>
+        </div>
+        <form method="POST" action="{{ url_for('passation_delete', pass_id=passation.id) }}" style="display:flex; justify-content:flex-end; gap:10px;">
+            <button type="button" class="btn btn-secondary" onclick="document.getElementById('del-pass-detail-modal').classList.remove('open')">Annuler</button>
+            <button type="submit" class="btn btn-danger"><i class="fa-solid fa-trash"></i> Supprimer</button>
+        </form>
+    </div>
+</div>
+{% endif %}
 {% endblock %}

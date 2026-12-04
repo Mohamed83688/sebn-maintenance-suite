@@ -1,7 +1,7 @@
 # SEBN-TN Enterprise Maintenance Management System
 
 > **Système Intégré de Maintenance Industrielle et Automobile — SEBN-TN**  
-> *Développé par Mohamed Aissaoui*
+> *Développé par Mohamed Issaoui*
 
 ---
 
@@ -105,4 +105,4 @@ Les tests vérifient :
 ## 📄 Licence & Droits d'Auteur
 
 © SEBN-TN — Système Intégré de Maintenance Industrielle.  
-**Développé par Mohamed Aissaoui**
+**Développé par Mohamed Issaoui**

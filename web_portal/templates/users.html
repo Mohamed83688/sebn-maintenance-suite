@@ -181,12 +181,17 @@
 
     <!-- Users Table -->
     <div class="card" style="padding:0; overflow:hidden;">
-        <div style="padding:16px 20px; border-bottom:1px solid var(--border); display:flex; justify-content:space-between; align-items:center; background:#FAFAFA;">
+        <div style="padding:16px 20px; border-bottom:1px solid var(--border); display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px; background:#FAFAFA;">
             <div style="font-weight:600; font-size:14px; color:var(--text);">
                 <i class="fa-solid fa-list" style="color:var(--text-sec); margin-right:6px;"></i> Liste des comptes enregistrés
             </div>
-            <input type="text" id="user-filter" placeholder="Rechercher par nom, username, matricule..." 
-                   class="form-control" style="max-width:320px; font-size:12px; padding:6px 12px;" onkeyup="filterUsers()">
+            <div style="display:flex; align-items:center; gap:10px; flex-wrap:wrap;">
+                <a href="{{ url_for('resigned_technicians') }}" class="btn btn-glass btn-sm" style="color:#B91C1C; border-color:#FECACA;">
+                    <i class="fa-solid fa-user-slash"></i> Techniciens Démissionnés
+                </a>
+                <input type="text" id="user-filter" placeholder="Rechercher par nom, username, matricule..." 
+                       class="form-control" style="max-width:320px; font-size:12px; padding:6px 12px;" onkeyup="filterUsers()">
+            </div>
         </div>
 
         <div style="overflow-x:auto;">
@@ -223,7 +228,10 @@
                                 </div>
                                 <div>
                                     <div style="font-weight:600; color:var(--text);">{{ u.name }}</div>
-                                    <div style="font-size:11px; color:var(--text-sec);">Créé le {{ u.created_at[:10] if u.created_at else '–' }}</div>
+                                    <div style="font-size:11px; color:var(--text-sec);">
+                                        Créé le {{ u.created_at[:10] if u.created_at else '–' }}
+                                        {% if u.email %} · <span style="color:var(--primary);"><i class="fa-regular fa-envelope"></i> {{ u.email }}</span>{% endif %}
+                                    </div>
                                 </div>
                             </div>
                         </td>
@@ -251,7 +259,12 @@
                             <span class="badge badge-secondary" style="font-weight:600;">Shift {{ u.shift or 'A' }}</span>
                         </td>
                         <td>
-                            {% if u.is_active == 1 %}
+                            {% if u.employment_status == 'RESIGNED' %}
+                            <span class="badge badge-danger"><i class="fa-solid fa-user-slash"></i> Démissionné</span>
+                            {% if u.zone %}
+                            <div style="font-size:10px; color:#1D4ED8; font-weight:700; margin-top:2px;">{{ u.zone }}</div>
+                            {% endif %}
+                            {% elif u.is_active == 1 %}
                             <span class="badge badge-success"><i class="fa-solid fa-circle-check"></i> Actif</span>
                             {% else %}
                             <span class="badge badge-danger"><i class="fa-solid fa-circle-xmark"></i> Inactif</span>
@@ -263,7 +276,7 @@
                         <td style="text-align:right;">
                             <div style="display:flex; justify-content:flex-end; gap:6px;">
                                 <button class="btn btn-secondary btn-xs" title="Modifier" 
-                                        onclick="openEditModal({{ u.id }}, '{{ u.name|replace("'", "\\'") }}', '{{ u.username }}', '{{ u.matricule or '' }}', '{{ u.role }}', '{{ u.shift or 'A' }}', '{{ u.technician_level or 'Level 0' }}')">
+                                        onclick="openEditModal({{ u.id }}, '{{ u.name|replace("'", "\\'") }}', '{{ u.username }}', '{{ u.matricule or '' }}', '{{ u.role }}', '{{ u.shift or 'A' }}', '{{ u.technician_level or 'Level 0' }}', '{{ (u.email or '')|replace("'", "\\'") }}')">
                                     <i class="fa-solid fa-pen-to-square"></i>
                                 </button>
                                 <button class="btn btn-warning btn-xs" title="Réinitialiser mot de passe" 
@@ -319,6 +332,10 @@
                 <input type="text" name="username" class="form-control" required
                        placeholder="Ex: mohamed.benali" autocomplete="off">
             </div>
+            <div class="form-group">
+                <label class="form-label">Email <small style="font-weight:400;color:#94A3B8;">(alertes anomalie &amp; notifications)</small></label>
+                <input type="email" name="email" class="form-control" placeholder="Ex: prenom.nom@sebn.com" autocomplete="off">
+            </div>
             <div class="form-grid-2">
                 <div class="form-group">
                     <label class="form-label">Matricule <small style="font-weight:400;color:#94A3B8;">(optionnel)</small></label>
@@ -358,11 +375,12 @@
             <div class="form-group" id="create_level_group">
                 <label class="form-label">Niveau Habilité *</label>
                 <select name="technician_level" class="form-control">
-                    <option value="Level 0" selected>Level 0 (Débutant / Non qualifié)</option>
-                    <option value="Level 1">Level 1 (CSwin Basic Knowledge - 25%)</option>
-                    <option value="Level 2">Level 2 (CSwin Creation Hardware - 50%)</option>
-                    <option value="Level 3">Level 3 (CSwin & Brainware & Vacuum - 75%)</option>
-                    <option value="Level 4">Level 4 (CSwin & Brainware & Vacuum - 100%)</option>
+                    <option value="Level 0" selected>Level 0 (Non qualifié)</option>
+                    <option value="Level 1">Level 1 (Débutant)</option>
+                    <option value="Level 2">Level 2 (Intermédiaire)</option>
+                    <option value="Level 3">Level 3 (Compétent)</option>
+                    <option value="Level 4">Level 4 (Expert)</option>
+                    <option value="Level 5">Level 5 (Formateur)</option>
                 </select>
             </div>
             <div class="modal-footer">
@@ -396,6 +414,10 @@
             <div class="form-group">
                 <label class="form-label">Nom d'utilisateur *</label>
                 <input type="text" name="username" id="edit_username" class="form-control" required>
+            </div>
+            <div class="form-group">
+                <label class="form-label">Email <small style="font-weight:400;color:#94A3B8;">(alertes anomalie &amp; notifications)</small></label>
+                <input type="email" name="email" id="edit_email" class="form-control" placeholder="Ex: prenom.nom@sebn.com">
             </div>
             <div class="form-grid-2">
                 <div class="form-group">
@@ -515,11 +537,13 @@ document.addEventListener('keydown', function(e) {
         document.querySelectorAll('.modal-overlay.open').forEach(el => closeModal(el.id));
     }
 });
-function openEditModal(id, name, username, matricule, role, shift, level) {
+function openEditModal(id, name, username, matricule, role, shift, level, email) {
     document.getElementById('editForm').action = `/admin/users/edit/${id}`;
     document.getElementById('edit_name').value = name;
     document.getElementById('edit_username').value = username;
     document.getElementById('edit_matricule').value = matricule;
+    const emailEl = document.getElementById('edit_email');
+    if (emailEl) emailEl.value = email || '';
     document.getElementById('edit_role').value = role;
     document.getElementById('edit_shift').value = shift;
     // Show current level as read-only (controlled by exams)

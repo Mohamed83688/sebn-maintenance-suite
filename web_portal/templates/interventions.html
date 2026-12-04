@@ -11,92 +11,167 @@
 
 {% block extra_css %}
 <style>
-.filter-bar {
-    display: flex; align-items: center; gap: 10px;
-    flex-wrap: wrap;
-    padding: 16px 22px;
-    border-bottom: 1px solid var(--border);
-    background: linear-gradient(135deg, #FAFBFF 0%, #FFFFFF 100%);
-    border-radius: var(--radius-lg) var(--radius-lg) 0 0;
-}
-.search-input-wrap {
-    display: flex; align-items: center; gap: 8px;
-    background: #FFFFFF;
-    border: 1.5px solid var(--border);
-    border-radius: var(--radius-sm);
-    padding: 8px 14px;
-    flex: 1; min-width: 200px; max-width: 320px;
-    transition: var(--transition);
-    box-shadow: var(--shadow-xs);
-}
-.search-input-wrap:focus-within {
-    border-color: var(--primary);
-    box-shadow: 0 0 0 4px rgba(46,0,139,0.08);
-}
-.search-input-wrap i { color: var(--text-dim); font-size: 13px; flex-shrink:0; }
-.search-input-wrap input {
-    background: none; border: none; outline: none;
-    color: var(--text); font-size: 13px; font-family: inherit; flex: 1;
-}
-.filter-select, .date-input {
-    background: #FFFFFF;
-    border: 1.5px solid var(--border);
-    border-radius: var(--radius-sm);
-    color: var(--text); font-family: inherit; font-size: 13px;
-    padding: 8px 12px; outline: none; cursor: pointer;
-    transition: var(--transition);
-    box-shadow: var(--shadow-xs);
-}
-.filter-select:focus, .date-input:focus { border-color: var(--primary); box-shadow: 0 0 0 4px rgba(46,0,139,0.08); }
-.filter-select option { background: #FFFFFF; color: var(--text); }
+    .filter-bar {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        flex-wrap: wrap;
+        padding: 16px 22px;
+        border-bottom: 1px solid var(--border);
+        background: linear-gradient(135deg, #FAFBFF 0%, #FFFFFF 100%);
+        border-radius: var(--radius-lg) var(--radius-lg) 0 0;
+    }
 
-.reset-link { font-size: 12px; color: var(--text-sec); text-decoration: none; font-weight: 500; display:inline-flex; align-items:center; gap:5px; padding:6px 10px; border-radius:8px; transition:var(--transition); }
-.reset-link:hover { color: var(--danger); background: var(--danger-bg); }
+    .search-input-wrap {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        background: #FFFFFF;
+        border: 1.5px solid var(--border);
+        border-radius: var(--radius-sm);
+        padding: 8px 14px;
+        flex: 1;
+        min-width: 200px;
+        max-width: 320px;
+        transition: var(--transition);
+        box-shadow: var(--shadow-xs);
+    }
 
-.pagination {
-    display: flex; align-items: center; gap: 4px;
-}
-.page-btn {
-    padding: 6px 13px; border-radius: var(--radius-sm);
-    border: 1px solid var(--border);
-    background: #FFFFFF;
-    color: var(--text-sec); font-size: 12px; font-weight: 600;
-    text-decoration: none; transition: var(--transition);
-    box-shadow: var(--shadow-xs);
-}
-.page-btn:hover { border-color: var(--border-h); color: var(--text); background: var(--bg-page); }
-.page-btn.active { background: var(--primary); border-color: var(--primary); color: #fff; box-shadow: 0 4px 12px rgba(46,0,139,0.25); }
-.page-btn.disabled { opacity: 0.4; pointer-events: none; }
+    .search-input-wrap:focus-within {
+        border-color: var(--primary);
+        box-shadow: 0 0 0 4px rgba(46, 0, 139, 0.08);
+    }
+
+    .search-input-wrap i {
+        color: var(--text-dim);
+        font-size: 13px;
+        flex-shrink: 0;
+    }
+
+    .search-input-wrap input {
+        background: none;
+        border: none;
+        outline: none;
+        color: var(--text);
+        font-size: 13px;
+        font-family: inherit;
+        flex: 1;
+    }
+
+    .filter-select,
+    .date-input {
+        background: #FFFFFF;
+        border: 1.5px solid var(--border);
+        border-radius: var(--radius-sm);
+        color: var(--text);
+        font-family: inherit;
+        font-size: 13px;
+        padding: 8px 12px;
+        outline: none;
+        cursor: pointer;
+        transition: var(--transition);
+        box-shadow: var(--shadow-xs);
+    }
+
+    .filter-select:focus,
+    .date-input:focus {
+        border-color: var(--primary);
+        box-shadow: 0 0 0 4px rgba(46, 0, 139, 0.08);
+    }
+
+    .filter-select option {
+        background: #FFFFFF;
+        color: var(--text);
+    }
+
+    .reset-link {
+        font-size: 12px;
+        color: var(--text-sec);
+        text-decoration: none;
+        font-weight: 500;
+        display: inline-flex;
+        align-items: center;
+        gap: 5px;
+        padding: 6px 10px;
+        border-radius: 8px;
+        transition: var(--transition);
+    }
+
+    .reset-link:hover {
+        color: var(--danger);
+        background: var(--danger-bg);
+    }
+
+    .pagination {
+        display: flex;
+        align-items: center;
+        gap: 4px;
+    }
+
+    .page-btn {
+        padding: 6px 13px;
+        border-radius: var(--radius-sm);
+        border: 1px solid var(--border);
+        background: #FFFFFF;
+        color: var(--text-sec);
+        font-size: 12px;
+        font-weight: 600;
+        text-decoration: none;
+        transition: var(--transition);
+        box-shadow: var(--shadow-xs);
+    }
+
+    .page-btn:hover {
+        border-color: var(--border-h);
+        color: var(--text);
+        background: var(--bg-page);
+    }
+
+    .page-btn.active {
+        background: var(--primary);
+        border-color: var(--primary);
+        color: #fff;
+        box-shadow: 0 4px 12px rgba(46, 0, 139, 0.25);
+    }
+
+    .page-btn.disabled {
+        opacity: 0.4;
+        pointer-events: none;
+    }
 </style>
 {% endblock %}
 
 {% block content %}
 <div class="table-card animate-up">
     <!-- Filter Bar -->
-    <div class="filter-bar">
+    <div class="filter-bar" style="flex-direction:column; align-items:stretch; gap:12px;">
         <form method="GET" action="{{ url_for('interventions') }}"
-              style="display:flex; align-items:center; gap:10px; flex-wrap:wrap; flex:1;">
-            <div class="search-input-wrap">
-                <i class="fa-solid fa-magnifying-glass"></i>
-                <input type="text" name="search" value="{{ current_search }}"
-                       placeholder="Code, machine, description...">
-            </div>
-            <select name="status" class="filter-select">
-                <option value="All" {% if current_status=='All' %}selected{% endif %}>Tous les statuts</option>
-                <option value="OPEN"   {% if current_status=='OPEN'   %}selected{% endif %}>Ouvertes</option>
-                <option value="CLOSED" {% if current_status=='CLOSED' %}selected{% endif %}>Clôturées</option>
-            </select>
-            <input type="date" name="date_from" value="{{ date_from }}" class="date-input" title="Date de début">
-            <input type="date" name="date_to" value="{{ date_to }}" class="date-input" title="Date de fin">
+              style="display:flex; flex-direction:column; gap:10px; flex:1;">
+            {% set hf_id = 'hf-interventions' %}
+            {% include '_hierarchical_filter.html' %}
+            <div style="display:flex; align-items:center; gap:10px; flex-wrap:wrap; flex:1;">
+                <div class="search-input-wrap">
+                    <i class="fa-solid fa-magnifying-glass"></i>
+                    <input type="text" name="search" value="{{ current_search }}"
+                           placeholder="Code, machine, SAP, description...">
+                </div>
+                <select name="status" class="filter-select">
+                    <option value="All" {% if current_status=='All' %}selected{% endif %}>Tous les statuts</option>
+                    <option value="OPEN"   {% if current_status=='OPEN'   %}selected{% endif %}>Ouvertes</option>
+                    <option value="CLOSED" {% if current_status=='CLOSED' %}selected{% endif %}>Clôturées</option>
+                </select>
+                <input type="date" name="date_from" value="{{ date_from }}" class="date-input" title="Date de début">
+                <input type="date" name="date_to" value="{{ date_to }}" class="date-input" title="Date de fin">
 
-            <button type="submit" class="btn btn-primary btn-sm">
-                <i class="fa-solid fa-filter"></i> Filtrer
-            </button>
-            {% if current_search or current_status != 'All' or date_from or date_to %}
-            <a href="{{ url_for('interventions') }}" class="reset-link">
-                <i class="fa-solid fa-xmark"></i> Réinitialiser
-            </a>
-            {% endif %}
+                <button type="submit" class="btn btn-primary btn-sm">
+                    <i class="fa-solid fa-filter"></i> Filtrer
+                </button>
+                {% if current_search or current_status != 'All' or date_from or date_to or (hierarchy and hierarchy.has_filter) %}
+                <a href="{{ url_for('interventions') }}" class="reset-link">
+                    <i class="fa-solid fa-xmark"></i> Réinitialiser
+                </a>
+                {% endif %}
+            </div>
         </form>
     </div>
 
@@ -123,12 +198,15 @@
                     <td class="td-mono">{{ i.code }}</td>
                     <td style="font-weight:600; color:var(--text);">{{ i.machine_name or i.machine_id }}</td>
                     <td><span class="badge badge-info">{{ i.group_name }}</span></td>
-                    <td style="max-width:220px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; color:var(--text-sec);">
-                        {{ (i.fault_description or '')[:45] }}{% if (i.fault_description or '')|length > 45 %}…{% endif %}
+                    <td
+                        style="max-width:220px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; color:var(--text-sec);">
+                        {{ (i.fault_description or '')[:45] }}{% if (i.fault_description or '')|length > 45 %}…{% endif
+                        %}
                     </td>
                     <td style="font-size:12px;">
                         <div style="display:flex; align-items:center; gap:7px;">
-                            <div style="width:24px;height:24px;border-radius:50%;background:var(--primary-light);color:var(--primary);display:flex;align-items:center;justify-content:center;font-size:10px;font-weight:700;flex-shrink:0;border:1px solid var(--primary-border);">
+                            <div
+                                style="width:24px;height:24px;border-radius:50%;background:var(--primary-light);color:var(--primary);display:flex;align-items:center;justify-content:center;font-size:10px;font-weight:700;flex-shrink:0;border:1px solid var(--primary-border);">
                                 {{ (i.technician_name or 'T')[0]|upper }}
                             </div>
                             <span style="color:var(--text); font-weight:500;">{{ i.technician_name }}</span>
@@ -144,9 +222,9 @@
                     </td>
                     <td style="font-size:12px; font-weight:600;">
                         {% if i.downtime_minutes %}
-                            {% set h = (i.downtime_minutes // 60)|int %}
-                            {% set m = (i.downtime_minutes % 60)|int %}
-                            <span style="color:var(--warning);">{{ h }}h {{ m }}m</span>
+                        {% set h = (i.downtime_minutes // 60)|int %}
+                        {% set m = (i.downtime_minutes % 60)|int %}
+                        <span style="color:var(--warning);">{{ h }}h {{ m }}m</span>
                         {% else %}<span style="color:var(--text-dim);">—</span>{% endif %}
                     </td>
                     <td>
@@ -154,11 +232,20 @@
                             {{ i.status }}
                         </span>
                     </td>
-                    <td style="text-align:right;">
-                        <a href="{{ url_for('intervention_detail', code=i.code) }}"
-                           class="btn btn-secondary btn-xs">
-                            <i class="fa-solid fa-arrow-up-right-from-square"></i> Voir
-                        </a>
+                    <td style="text-align:right; white-space:nowrap;">
+                        <div style="display:inline-flex; gap:5px; align-items:center;">
+                            <a href="{{ url_for('intervention_detail', code=i.code) }}"
+                               class="btn btn-secondary btn-xs">
+                                <i class="fa-solid fa-arrow-up-right-from-square"></i> Voir
+                            </a>
+                            {% if is_admin %}
+                            <button type="button" class="btn btn-danger btn-xs"
+                                    title="Supprimer cette intervention"
+                                    onclick="openIntDeleteModal('{{ i.code|e }}', '{{ (i.machine_name or i.machine_id)|e }}', '{{ ((i.fault_description or '')[:70])|replace('\n',' ')|e }}')">
+                                <i class="fa-solid fa-trash"></i>
+                            </button>
+                            {% endif %}
+                        </div>
                     </td>
                 </tr>
                 {% endfor %}
@@ -167,7 +254,8 @@
     </div>
 
     <!-- Pagination Footer -->
-    <div style="padding:12px 20px; border-top:1px solid var(--border); display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:10px; background:#FFFFFF;">
+    <div
+        style="padding:12px 20px; border-top:1px solid var(--border); display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:10px; background:#FFFFFF;">
         <span style="font-size:12px; color:var(--text-sec);">
             Affichage de {{ interventions|length }} sur {{ total or interventions|length }} interventions
         </span>
@@ -175,19 +263,19 @@
         {% if total_pages and total_pages > 1 %}
         <div class="pagination">
             <a href="{{ url_for('interventions', page=page-1, status=current_status, search=current_search, date_from=date_from, date_to=date_to) }}"
-               class="page-btn {% if page <= 1 %}disabled{% endif %}">
+                class="page-btn {% if page <= 1 %}disabled{% endif %}">
                 <i class="fa-solid fa-chevron-left"></i> Précédent
             </a>
 
             {% for p in range(1, total_pages + 1) %}
             <a href="{{ url_for('interventions', page=p, status=current_status, search=current_search, date_from=date_from, date_to=date_to) }}"
-               class="page-btn {% if p == page %}active{% endif %}">
+                class="page-btn {% if p == page %}active{% endif %}">
                 {{ p }}
             </a>
             {% endfor %}
 
             <a href="{{ url_for('interventions', page=page+1, status=current_status, search=current_search, date_from=date_from, date_to=date_to) }}"
-               class="page-btn {% if page >= total_pages %}disabled{% endif %}">
+                class="page-btn {% if page >= total_pages %}disabled{% endif %}">
                 Suivant <i class="fa-solid fa-chevron-right"></i>
             </a>
         </div>
@@ -205,4 +293,40 @@
     </div>
     {% endif %}
 </div>
+
+{% if is_admin %}
+<div class="modal-overlay" id="delete-int-list-modal">
+    <div class="modal-box" style="max-width:460px;">
+        <div class="modal-close" onclick="document.getElementById('delete-int-list-modal').classList.remove('open')"><i class="fa-solid fa-xmark"></i></div>
+        <div style="display:flex; align-items:center; gap:12px; margin-bottom:14px;">
+            <div style="width:42px; height:42px; border-radius:10px; background:#FEF2F2; color:#DC2626; display:flex; align-items:center; justify-content:center; font-size:18px;">
+                <i class="fa-solid fa-triangle-exclamation"></i>
+            </div>
+            <div>
+                <h3 style="font-size:16px; font-weight:800; color:var(--text); margin:0;">Supprimer cette intervention ?</h3>
+                <p style="font-size:12px; color:var(--text-sec); margin:2px 0 0;">Les statistiques seront recalculées automatiquement.</p>
+            </div>
+        </div>
+        <div style="background:#F8FAFC; border:1px solid var(--border); border-radius:8px; padding:12px 14px; margin-bottom:18px; font-size:12.5px;">
+            <div><strong>Code :</strong> <span id="del-list-code" style="font-family:monospace; color:var(--primary);"></span></div>
+            <div style="margin-top:4px;"><strong>Machine :</strong> <span id="del-list-machine"></span></div>
+            <div style="margin-top:4px;"><strong>Description :</strong> <span id="del-list-desc" style="color:var(--text-sec);"></span></div>
+        </div>
+        <form id="delete-int-list-form" method="POST" action="" style="display:flex; gap:10px; justify-content:flex-end;">
+            <input type="hidden" name="next" value="{{ request.full_path if request.query_string else request.path }}">
+            <button type="button" class="btn btn-secondary" onclick="document.getElementById('delete-int-list-modal').classList.remove('open')">Annuler</button>
+            <button type="submit" class="btn btn-danger"><i class="fa-solid fa-trash"></i> Supprimer</button>
+        </form>
+    </div>
+</div>
+<script>
+function openIntDeleteModal(code, machine, desc) {
+    document.getElementById('del-list-code').textContent = code;
+    document.getElementById('del-list-machine').textContent = machine || '—';
+    document.getElementById('del-list-desc').textContent = desc || '—';
+    document.getElementById('delete-int-list-form').action = '/interventions/' + encodeURIComponent(code) + '/delete';
+    document.getElementById('delete-int-list-modal').classList.add('open');
+}
+</script>
+{% endif %}
 {% endblock %}

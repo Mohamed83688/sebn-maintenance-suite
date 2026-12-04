@@ -1,0 +1,542 @@
+{% extends 'base.html' %}
+{% block title %}Techniciens Démissionnés — SEBN-TN{% endblock %}
+{% block page_title %}Techniciens Démissionnés{% endblock %}
+{% block page_subtitle %}Suivi des départs, zones d'affectation et ancienneté calculée jusqu'à la date de démission{% endblock %}
+
+{% block topbar_actions %}
+<a href="{{ url_for('training') }}" class="btn btn-glass btn-sm">
+    <i class="fa-solid fa-arrow-left"></i> Formation &amp; Techs
+</a>
+<button type="button" class="btn btn-secondary btn-sm" onclick="openModal('markResignedModal')">
+    <i class="fa-solid fa-user-minus"></i> Marquer Démissionnaire
+</button>
+<button type="button" class="btn btn-primary btn-sm" onclick="openModal('addResignedModal')">
+    <i class="fa-solid fa-user-plus"></i> Ajouter Démissionné
+</button>
+{% endblock %}
+
+{% block extra_css %}
+<style>
+.zone-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 4px 10px;
+    border-radius: 20px;
+    font-size: 11.5px;
+    font-weight: 700;
+    background: #EFF6FF;
+    color: #1D4ED8;
+    border: 1px solid #BFDBFE;
+}
+.zone-pill.empty {
+    background: #F1F5F9;
+    color: #64748B;
+    border-color: #E2E8F0;
+}
+.anciennete-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 5px 11px;
+    border-radius: 20px;
+    font-size: 11.5px;
+    font-weight: 800;
+    background: #FAF5FF;
+    color: #5B21B6;
+    border: 1px solid #DDD6FE;
+}
+.anciennete-pill.missing {
+    background: #F8FAFC;
+    color: #94A3B8;
+    border-color: #E2E8F0;
+    font-weight: 600;
+}
+.resign-date-badge {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    padding: 4px 9px;
+    border-radius: 8px;
+    font-size: 11.5px;
+    font-weight: 700;
+    background: #FEF2F2;
+    color: #B91C1C;
+    border: 1px solid #FECACA;
+}
+.seniority-preview {
+    margin-top: 8px;
+    padding: 9px 12px;
+    border-radius: 8px;
+    background: #FAF5FF;
+    border: 1px dashed #7C3AED;
+    font-size: 12px;
+    color: #4C1D95;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+}
+.modal-overlay {
+    position: fixed; inset: 0;
+    background: rgba(15, 23, 42, 0.55);
+    backdrop-filter: blur(4px);
+    z-index: 9999;
+    display: none; align-items: center; justify-content: center;
+    padding: 20px;
+}
+.modal-overlay.open { display: flex; }
+.modal-card {
+    background: #FFFFFF;
+    border-radius: 14px;
+    width: 100%;
+    max-width: 560px;
+    padding: 24px;
+    max-height: calc(100vh - 40px);
+    overflow-y: auto;
+    box-shadow: 0 20px 25px -5px rgba(0,0,0,0.18);
+}
+.modal-header-row {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    margin-bottom: 18px;
+    padding-bottom: 12px;
+    border-bottom: 1px solid var(--border);
+}
+.modal-header-row h3 {
+    margin: 0;
+    font-size: 16px;
+    font-weight: 800;
+    color: var(--text);
+    display: flex;
+    align-items: center;
+    gap: 8px;
+}
+.grid-2 {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 14px;
+}
+@media (max-width: 600px) {
+    .grid-2 { grid-template-columns: 1fr; }
+}
+</style>
+{% endblock %}
+
+{% block content %}
+<div class="animate-up">
+
+    <!-- KPIs -->
+    <div class="kpi-grid-3" style="margin-bottom: 24px;">
+        <div class="card kpi-card">
+            <div class="kpi-icon" style="background:#FEE2E2; color:#B91C1C;">
+                <i class="fa-solid fa-user-xmark"></i>
+            </div>
+            <div class="kpi-data">
+                <div class="kpi-value">{{ total_resigned }}</div>
+                <div class="kpi-label">Techniciens Démissionnés</div>
+            </div>
+        </div>
+
+        <div class="card kpi-card">
+            <div class="kpi-icon" style="background:#F3E8FF; color:#7C3AED;">
+                <i class="fa-solid fa-hourglass-half"></i>
+            </div>
+            <div class="kpi-data">
+                <div class="kpi-value">{{ avg_seniority_years }} <span style="font-size:14px; font-weight:600; color:var(--text-sec);">ans</span></div>
+                <div class="kpi-label">Ancienneté Moyenne (Affichés)</div>
+            </div>
+        </div>
+
+        <div class="card kpi-card">
+            <div class="kpi-icon" style="background:#DBEAFE; color:#1D4ED8;">
+                <i class="fa-solid fa-map-location-dot"></i>
+            </div>
+            <div class="kpi-data">
+                <div class="kpi-value">{{ impacted_zones }}</div>
+                <div class="kpi-label">Zones Concernées</div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Filter & Table Card -->
+    <div class="card" style="padding:0; overflow:hidden;">
+        <div style="padding:16px 20px; border-bottom:1px solid var(--border); display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:12px; background:#FAFAFA;">
+            <div style="display:flex; align-items:center; gap:10px;">
+                <i class="fa-solid fa-users-slash" style="color:#B91C1C;"></i>
+                <span style="font-weight:700; font-size:14px; color:var(--text);">Registre des Démissions</span>
+                <span class="badge badge-danger" id="resigned-visible-count">{{ resigned|length }} résultat(s)</span>
+            </div>
+
+            <form method="GET" action="{{ url_for('resigned_technicians') }}" style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
+                <select name="zone" id="zoneFilterSelect" class="form-control" style="font-size:12px; padding:6px 10px; min-width:170px;" onchange="this.form.submit()">
+                    <option value="">Toutes les zones</option>
+                    {% for z in zones %}
+                    <option value="{{ z }}" {% if zone_filter and zone_filter|lower == z|lower %}selected{% endif %}>{{ z }}</option>
+                    {% endfor %}
+                    <option value="Non assignée" {% if zone_filter|lower == 'non assignée' %}selected{% endif %}>Non assignée</option>
+                </select>
+                <input type="text" name="q" id="resignedSearchInput" value="{{ search }}" class="form-control"
+                       placeholder="Rechercher nom, matricule, zone..." onkeyup="filterResignedClient()"
+                       style="font-size:12px; padding:6px 12px; min-width:220px;">
+                <button type="submit" class="btn btn-glass btn-sm" title="Filtrer">
+                    <i class="fa-solid fa-filter"></i>
+                </button>
+                {% if zone_filter or search %}
+                <a href="{{ url_for('resigned_technicians') }}" class="btn btn-glass btn-sm" title="Réinitialiser les filtres">
+                    <i class="fa-solid fa-rotate-left"></i>
+                </a>
+                {% endif %}
+            </form>
+        </div>
+
+        {% if resigned %}
+        <div style="overflow-x:auto;">
+            <table class="data-table" id="resigned-table">
+                <thead>
+                    <tr>
+                        <th>Technicien</th>
+                        <th>Matricule &amp; Shift</th>
+                        <th>Zone</th>
+                        <th>Date Recrutement</th>
+                        <th>Date Démission</th>
+                        <th>Ancienneté</th>
+                        <th>Motif / Remarque</th>
+                        <th style="text-align:right;">Actions</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    {% for r in resigned %}
+                    {% set sen = r.seniority %}
+                    <tr class="resigned-row" data-search="{{ r.name|lower }} {{ (r.matricule or '')|lower }} {{ (r.zone or '')|lower }} {{ (r.resignation_reason or '')|lower }}">
+                        <td>
+                            <div style="display:flex; align-items:center; gap:10px;">
+                                <div style="width:36px; height:36px; border-radius:9px; background:#FEE2E2; color:#B91C1C; border:1px solid #FECACA; display:flex; align-items:center; justify-content:center; font-weight:800; font-size:13px; flex-shrink:0;">
+                                    {{ (r.name or 'T')[0]|upper }}
+                                </div>
+                                <div>
+                                    <a href="{{ url_for('technician_profile_view', user_id=r.id) }}" style="font-weight:700; color:var(--text); text-decoration:none;">
+                                        {{ r.name }}
+                                    </a>
+                                    <div style="font-size:10.5px; color:var(--text-sec);">{{ r.technician_level or 'Level 0' }} · <span style="color:#B91C1C; font-weight:700;">Démissionné</span></div>
+                                </div>
+                            </div>
+                        </td>
+                        <td>
+                            <div><code style="font-weight:700; font-size:12px;">{{ r.matricule or '—' }}</code></div>
+                            <div style="font-size:10.5px; color:var(--text-sec); margin-top:2px;">Shift {{ r.shift or 'A' }}</div>
+                        </td>
+                        <td>
+                            <span class="zone-pill {% if not r.zone or r.zone == 'Non assignée' %}empty{% endif %}">
+                                <i class="fa-solid fa-location-dot"></i>
+                                {{ r.zone or 'Non assignée' }}
+                            </span>
+                        </td>
+                        <td style="font-size:12.5px; font-weight:600; color:var(--text);">
+                            {{ r.hire_date_formatted if r.hire_date_formatted and r.hire_date_formatted != '-' else 'Non renseignée' }}
+                        </td>
+                        <td>
+                            <span class="resign-date-badge">
+                                <i class="fa-regular fa-calendar-xmark"></i>
+                                {{ r.formatted_resignation_date }}
+                            </span>
+                        </td>
+                        <td>
+                            {% if sen and sen.total_days > 0 %}
+                            <span class="anciennete-pill" title="{{ sen.text_en }} ({{ sen.total_days }} jours)">
+                                <i class="fa-solid fa-business-time"></i>
+                                {{ sen.text_fr }}
+                            </span>
+                            {% elif sen and sen.text_fr not in ('Non renseignée', 'Date invalide') %}
+                            <span class="anciennete-pill">
+                                <i class="fa-solid fa-business-time"></i>
+                                {{ sen.text_fr }}
+                            </span>
+                            {% else %}
+                            <span class="anciennete-pill missing">
+                                <i class="fa-regular fa-clock"></i>
+                                {{ sen.text_fr if sen else 'Non renseignée' }}
+                            </span>
+                            {% endif %}
+                        </td>
+                        <td style="font-size:12px; color:var(--text-sec); max-width:220px;">
+                            {{ r.resignation_reason or '—' }}
+                        </td>
+                        <td style="text-align:right;">
+                            <div style="display:flex; justify-content:flex-end; gap:6px; flex-wrap:wrap;">
+                                <a href="{{ url_for('technician_profile_view', user_id=r.id) }}" class="btn btn-primary btn-xs" title="Voir la Fiche Technicien">
+                                    <i class="fa-solid fa-id-card-clip"></i> Fiche
+                                </a>
+                                <form method="POST" action="{{ url_for('technician_restore_resigned', user_id=r.id) }}" style="margin:0;"
+                                      onsubmit="return confirm('Réactiver « {{ r.name }} » et le retirer de la liste des démissionnés ?');">
+                                    <button type="submit" class="btn btn-success btn-xs" title="Réactiver le technicien">
+                                        <i class="fa-solid fa-user-check"></i> Réactiver
+                                    </button>
+                                </form>
+                                <form method="POST" action="{{ url_for('technician_delete_resigned', user_id=r.id) }}" style="margin:0;"
+                                      onsubmit="return confirm('Supprimer définitivement le dossier de « {{ r.name }} » ? Cette action est irréversible.');">
+                                    <button type="submit" class="btn btn-danger btn-xs" title="Supprimer définitivement">
+                                        <i class="fa-solid fa-trash"></i>
+                                    </button>
+                                </form>
+                            </div>
+                        </td>
+                    </tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
+        {% else %}
+        <div style="padding:52px 24px; text-align:center; color:var(--text-sec);">
+            <i class="fa-solid fa-user-check" style="font-size:40px; color:#CBD5E1; display:block; margin-bottom:14px;"></i>
+            <div style="font-weight:700; font-size:15px; color:var(--text);">
+                {% if zone_filter or search %}
+                Aucun technicien démissionné ne correspond à ce filtre
+                {% else %}
+                Aucun technicien démissionné enregistré
+                {% endif %}
+            </div>
+            <div style="font-size:12px; margin-top:6px;">
+                Utilisez « Marquer Démissionnaire » pour déclarer le départ d'un technicien actif, ou « Ajouter Démissionné » pour saisir un historique.
+            </div>
+        </div>
+        {% endif %}
+    </div>
+</div>
+
+<!-- Shared Zone suggestions -->
+<datalist id="zones-datalist">
+    {% for z in zones %}
+    <option value="{{ z }}">
+    {% endfor %}
+</datalist>
+
+<!-- Modal 1: Marquer un technicien actif comme démissionné -->
+<div id="markResignedModal" class="modal-overlay">
+    <div class="modal-card">
+        <div class="modal-header-row">
+            <h3><i class="fa-solid fa-user-minus" style="color:#B91C1C;"></i> Déclarer un Technicien Démissionnaire</h3>
+            <button type="button" onclick="closeModal('markResignedModal')" style="background:none; border:none; font-size:18px; color:var(--text-sec); cursor:pointer;">
+                <i class="fa-solid fa-xmark"></i>
+            </button>
+        </div>
+
+        <form method="POST" action="{{ url_for('technician_mark_resigned') }}">
+            <div class="form-group">
+                <label class="form-label">Technicien actif *</label>
+                <select name="user_id" id="markTechSelect" class="form-control" required onchange="onMarkTechSelectChange()">
+                    <option value="">-- Choisir un technicien --</option>
+                    {% for t in active_technicians %}
+                    <option value="{{ t.id }}" data-zone="{{ t.zone or '' }}" data-hire="{{ t.hire_date or '' }}">
+                        {{ t.name }} ({{ t.matricule or 'Sans matricule' }}) — Shift {{ t.shift or 'A' }}{% if t.zone %} · {{ t.zone }}{% endif %}
+                    </option>
+                    {% endfor %}
+                </select>
+                <p style="font-size:11px; color:var(--text-sec); margin-top:5px;">
+                    Son historique (interventions, examens, certificats, soft skills) est conservé intégralement; son accès de connexion est désactivé.
+                </p>
+            </div>
+
+            <div class="grid-2">
+                <div class="form-group">
+                    <label class="form-label">Zone d'affectation</label>
+                    <input type="text" name="zone" id="markZoneInput" list="zones-datalist" class="form-control" placeholder="Ex: W520, KSK MB, VAN...">
+                </div>
+                <div class="form-group">
+                    <label class="form-label">Date de démission *</label>
+                    <input type="date" name="resignation_date" id="markResignDate" class="form-control" value="{{ today }}" required onchange="updateMarkSeniorityPreview()">
+                </div>
+            </div>
+
+            <div class="seniority-preview" id="markSeniorityBox" style="display:none;">
+                <i class="fa-solid fa-calculator"></i>
+                <div>
+                    Ancienneté estimée au départ : <strong id="markSeniorityText">—</strong>
+                </div>
+            </div>
+
+            <div class="form-group" style="margin-top:14px;">
+                <label class="form-label">Motif / Remarque</label>
+                <textarea name="resignation_reason" class="form-control" rows="2" placeholder="Ex: Départ volontaire, fin de contrat, mutation..."></textarea>
+            </div>
+
+            <div style="display:flex; justify-content:flex-end; gap:10px; border-top:1px solid var(--border); padding-top:16px; margin-top:18px;">
+                <button type="button" class="btn btn-glass" onclick="closeModal('markResignedModal')">Annuler</button>
+                <button type="submit" class="btn btn-danger" style="font-weight:700;">
+                    <i class="fa-solid fa-user-minus"></i> Confirmer la Démission
+                </button>
+            </div>
+        </form>
+    </div>
+</div>
+
+<!-- Modal 2: Ajouter un technicien démissionné directement -->
+<div id="addResignedModal" class="modal-overlay">
+    <div class="modal-card">
+        <div class="modal-header-row">
+            <h3><i class="fa-solid fa-user-plus" style="color:var(--primary);"></i> Ajouter un Technicien Démissionné</h3>
+            <button type="button" onclick="closeModal('addResignedModal')" style="background:none; border:none; font-size:18px; color:var(--text-sec); cursor:pointer;">
+                <i class="fa-solid fa-xmark"></i>
+            </button>
+        </div>
+
+        <form method="POST" action="{{ url_for('technician_add_resigned') }}">
+            <div class="grid-2">
+                <div class="form-group">
+                    <label class="form-label">Nom Complet *</label>
+                    <input type="text" name="name" class="form-control" required placeholder="Ex: Ahmed Ben Salah">
+                </div>
+                <div class="form-group">
+                    <label class="form-label">Matricule</label>
+                    <input type="text" name="matricule" class="form-control" placeholder="Ex: 10452">
+                </div>
+            </div>
+
+            <div class="grid-2">
+                <div class="form-group">
+                    <label class="form-label">Zone *</label>
+                    <input type="text" name="zone" list="zones-datalist" class="form-control" required placeholder="Ex: W520, KSK, W244, VAN...">
+                </div>
+                <div class="form-group">
+                    <label class="form-label">Équipe (Shift)</label>
+                    <select name="shift" class="form-control">
+                        <option value="A">Shift A</option>
+                        <option value="B">Shift B</option>
+                        <option value="C">Shift C</option>
+                    </select>
+                </div>
+            </div>
+
+            <div class="grid-2">
+                <div class="form-group">
+                    <label class="form-label">Date de recrutement</label>
+                    <input type="date" name="hire_date" id="addHireDate" class="form-control" onchange="updateAddSeniorityPreview()">
+                </div>
+                <div class="form-group">
+                    <label class="form-label">Date de démission *</label>
+                    <input type="date" name="resignation_date" id="addResignDate" class="form-control" value="{{ today }}" required onchange="updateAddSeniorityPreview()">
+                </div>
+            </div>
+
+            <div class="seniority-preview">
+                <i class="fa-solid fa-calculator"></i>
+                <div>
+                    Ancienneté calculée : <strong id="addSeniorityText">Sélectionnez la date de recrutement</strong>
+                </div>
+            </div>
+
+            <div class="grid-2" style="margin-top:14px;">
+                <div class="form-group">
+                    <label class="form-label">Niveau technique</label>
+                    <select name="technician_level" class="form-control">
+                        <option value="Level 0">Level 0 — Non qualifié</option>
+                        <option value="Level 1">Level 1 — Débutant</option>
+                        <option value="Level 2">Level 2 — Intermédiaire</option>
+                        <option value="Level 3">Level 3 — Compétent</option>
+                        <option value="Level 4">Level 4 — Expert</option>
+                        <option value="Level 5">Level 5 — Formateur</option>
+                    </select>
+                </div>
+                <div class="form-group">
+                    <label class="form-label">Motif / Remarque</label>
+                    <input type="text" name="resignation_reason" class="form-control" placeholder="Ex: Départ volontaire...">
+                </div>
+            </div>
+
+            <div style="display:flex; justify-content:flex-end; gap:10px; border-top:1px solid var(--border); padding-top:16px; margin-top:18px;">
+                <button type="button" class="btn btn-glass" onclick="closeModal('addResignedModal')">Annuler</button>
+                <button type="submit" class="btn btn-primary" style="font-weight:700;">
+                    <i class="fa-solid fa-floppy-disk"></i> Enregistrer
+                </button>
+            </div>
+        </form>
+    </div>
+</div>
+{% endblock %}
+
+{% block extra_js %}
+<script>
+function openModal(id) {
+    const el = document.getElementById(id);
+    if (el) el.classList.add('open');
+}
+function closeModal(id) {
+    const el = document.getElementById(id);
+    if (el) el.classList.remove('open');
+}
+
+function calcSeniorityFr(hireStr, endStr) {
+    if (!hireStr) return 'Date de recrutement non renseignée';
+    const hp = hireStr.split('-').map(Number);
+    const ep = (endStr || new Date().toISOString().slice(0, 10)).split('-').map(Number);
+    if (hp.length !== 3 || ep.length !== 3) return 'Date invalide';
+    const hd = new Date(hp[0], hp[1] - 1, hp[2]);
+    const ed = new Date(ep[0], ep[1] - 1, ep[2]);
+    if (hd > ed) return 'Date recrutement postérieure à la démission';
+
+    let years = ed.getFullYear() - hd.getFullYear();
+    let months = ed.getMonth() - hd.getMonth();
+    let days = ed.getDate() - hd.getDate();
+    if (days < 0) months -= 1;
+    if (months < 0) {
+        years -= 1;
+        months += 12;
+    }
+    const parts = [];
+    if (years > 0) parts.push(years + (years === 1 ? ' an' : ' ans'));
+    if (months > 0) parts.push(months + ' mois');
+    if (parts.length > 0) return parts.join(' et ');
+    return days > 0 ? (days + (days === 1 ? ' jour' : ' jours')) : "Aujourd'hui";
+}
+
+function onMarkTechSelectChange() {
+    const sel = document.getElementById('markTechSelect');
+    const opt = sel && sel.options[sel.selectedIndex];
+    const zoneInput = document.getElementById('markZoneInput');
+    if (opt && zoneInput) {
+        zoneInput.value = opt.getAttribute('data-zone') || '';
+    }
+    updateMarkSeniorityPreview();
+}
+
+function updateMarkSeniorityPreview() {
+    const sel = document.getElementById('markTechSelect');
+    const box = document.getElementById('markSeniorityBox');
+    const txt = document.getElementById('markSeniorityText');
+    const resignDate = document.getElementById('markResignDate')?.value || '';
+    const opt = sel && sel.options[sel.selectedIndex];
+    if (!opt || !opt.value) {
+        if (box) box.style.display = 'none';
+        return;
+    }
+    const hireDate = opt.getAttribute('data-hire') || '';
+    if (box && txt) {
+        box.style.display = 'flex';
+        txt.textContent = calcSeniorityFr(hireDate, resignDate);
+    }
+}
+
+function updateAddSeniorityPreview() {
+    const h = document.getElementById('addHireDate')?.value || '';
+    const r = document.getElementById('addResignDate')?.value || '';
+    const txt = document.getElementById('addSeniorityText');
+    if (txt) {
+        txt.textContent = h ? calcSeniorityFr(h, r) : 'Sélectionnez la date de recrutement';
+    }
+}
+
+function filterResignedClient() {
+    const q = (document.getElementById('resignedSearchInput')?.value || '').toLowerCase().trim();
+    const rows = document.querySelectorAll('.resigned-row');
+    let visible = 0;
+    rows.forEach(tr => {
+        const hay = tr.getAttribute('data-search') || '';
+        const show = !q || hay.includes(q);
+        tr.style.display = show ? '' : 'none';
+        if (show) visible += 1;
+    });
+    const badge = document.getElementById('resigned-visible-count');
+    if (badge) badge.textContent = visible + ' résultat(s)';
+}
+</script>
+{% endblock %}

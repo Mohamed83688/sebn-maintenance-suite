@@ -3,6 +3,11 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    {% if session.get('user') %}
+    <meta http-equiv="Cache-Control" content="no-store, no-cache, must-revalidate, max-age=0">
+    <meta http-equiv="Pragma" content="no-cache">
+    <meta http-equiv="Expires" content="0">
+    {% endif %}
     <title>{% block title %}SEBN-TN Maintenance Management System{% endblock %}</title>
     <meta name="description" content="SEBN-TN — Système Intégré de Maintenance Industrielle et Automobile">
 
@@ -17,13 +22,76 @@
     <!-- Chart.js -->
     <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js"></script>
 
-    <!-- Tab Lifecycle Security: Set session tab marker -->
+    <!-- Tab Lifecycle & Logout Security Guard -->
     <script>
     (function() {
-        // Mark this tab as active — set on login, persists for tab lifetime
-        if (!sessionStorage.getItem('sebn_auth_tab')) {
-            sessionStorage.setItem('sebn_auth_tab', '1');
+        {% if session.get('user') and auth_token %}
+        var curTok = {{ auth_token | tojson }};
+        var justLoggedIn = {{ 'true' if just_logged_in else 'false' }};
+        var TAB_KEY = 'sebn_active_tabs';
+        var BLANK_KEY = 'sebn_blank_grace';
+        var now = Date.now();
+        var tabId = sessionStorage.getItem('sebn_tab_id');
+        if (!tabId) {
+            tabId = 't_' + Math.random().toString(36).slice(2, 10) + '_' + now;
+            sessionStorage.setItem('sebn_tab_id', tabId);
         }
+
+        function readTabs() {
+            try { return JSON.parse(localStorage.getItem(TAB_KEY) || '{}'); } catch (e) { return {}; }
+        }
+        function writeTabs(map) {
+            try { localStorage.setItem(TAB_KEY, JSON.stringify(map)); } catch (e) {}
+        }
+
+        if (justLoggedIn) {
+            sessionStorage.setItem('sebn_auth_tok', curTok);
+            sessionStorage.setItem('sebn_auth_tab', '1');
+            try { localStorage.removeItem('sebn_logged_out_at'); } catch (e) {}
+            var fresh = readTabs();
+            fresh[tabId] = { tok: curTok, ts: now };
+            writeTabs(fresh);
+        } else if (sessionStorage.getItem('sebn_auth_tok') !== curTok) {
+            var tabs = readTabs();
+            var hasLiveSibling = false;
+            Object.keys(tabs).forEach(function(k) {
+                if (tabs[k] && tabs[k].tok === curTok && (now - (tabs[k].ts || 0)) < 15000) {
+                    hasLiveSibling = true;
+                }
+            });
+            var hasBlankGrace = false;
+            try {
+                var bg = JSON.parse(localStorage.getItem(BLANK_KEY) || 'null');
+                if (bg && bg.tok === curTok && (now - (bg.ts || 0)) < 5000) {
+                    hasBlankGrace = true;
+                    localStorage.removeItem(BLANK_KEY);
+                }
+            } catch (e) {}
+
+            if (!hasLiveSibling && !hasBlankGrace) {
+                document.documentElement.style.visibility = 'hidden';
+                sessionStorage.clear();
+                fetch('/logout?reason=closed', {
+                    method: 'POST',
+                    credentials: 'same-origin',
+                    headers: { 'X-Requested-With': 'XMLHttpRequest' }
+                }).finally(function() {
+                    window.location.replace('/login?expired=1');
+                });
+                return;
+            }
+            sessionStorage.setItem('sebn_auth_tok', curTok);
+            sessionStorage.setItem('sebn_auth_tab', '1');
+            tabs[tabId] = { tok: curTok, ts: now };
+            writeTabs(tabs);
+        } else {
+            var live = readTabs();
+            live[tabId] = { tok: curTok, ts: now };
+            writeTabs(live);
+        }
+        window.__sebnCurTok = curTok;
+        window.__sebnTabId = tabId;
+        {% endif %}
     })();
     </script>
 
@@ -392,8 +460,26 @@
             color: var(--text-dim); font-size: 14px; text-decoration: none;
             transition: var(--transition); flex-shrink: 0;
             padding: 7px; border-radius: 8px;
+            display: inline-flex; align-items: center; justify-content: center;
+            cursor: pointer; background: transparent; border: none;
         }
         .logout-link:hover { color: var(--danger); background: var(--danger-bg); transform: scale(1.1); }
+        .sidebar.collapsed .user-card { justify-content: center; padding: 8px; }
+        .sidebar.collapsed .user-avatar,
+        .sidebar.collapsed .user-info { display: none; }
+        .topbar-logout-btn {
+            display: inline-flex; align-items: center; gap: 6px;
+            padding: 6px 11px; border-radius: var(--r-pill);
+            background: #FEF2F2; border: 1px solid #FECACA;
+            color: #DC2626; font-size: 11.5px; font-weight: 700;
+            text-decoration: none; cursor: pointer; transition: var(--transition);
+            white-space: nowrap;
+        }
+        .topbar-logout-btn:hover { background: #FEE2E2; border-color: #EF4444; color: #B91C1C; }
+        @media (max-width: 640px) {
+            .topbar-logout-btn .logout-txt { display: none; }
+            .topbar-logout-btn { padding: 6px 9px; }
+        }
 
         /* ============================================================
            MAIN CONTENT AREA
@@ -750,6 +836,68 @@
             border-radius: var(--radius);
         }
 
+        /* WEB NOTIFICATIONS (BELL & LIVE ANOMALY TOASTS) */
+        .notif-bell-wrap { position: relative; display: inline-flex; align-items: center; }
+        .notif-bell-btn {
+            width: 36px; height: 36px; border-radius: 10px;
+            background: #FFFFFF; border: 1px solid var(--border);
+            color: var(--text-sec); display: inline-flex; align-items: center; justify-content: center;
+            cursor: pointer; position: relative; font-size: 14px; transition: var(--transition);
+        }
+        .notif-bell-btn:hover { border-color: var(--primary); color: var(--primary); background: var(--primary-light); }
+        .notif-bell-btn.has-unread { border-color: #FECACA; background: #FEF2F2; color: #DC2626; }
+        .notif-badge {
+            position: absolute; top: -5px; right: -5px;
+            min-width: 18px; height: 18px; padding: 0 5px;
+            border-radius: 999px; background: #DC2626; color: #FFFFFF;
+            font-size: 10px; font-weight: 800; line-height: 18px; text-align: center;
+            border: 2px solid #FFFFFF; display: none;
+        }
+        .notif-dropdown {
+            display: none; position: absolute; top: calc(100% + 8px); right: 0;
+            width: min(370px, calc(100vw - 24px)); background: #FFFFFF;
+            border: 1px solid var(--border); border-radius: 14px;
+            box-shadow: var(--shadow-xl); z-index: 1200; overflow: hidden;
+        }
+        .notif-dropdown.open { display: block; animation: scaleIn 0.14s ease-out; }
+        .notif-dd-hdr {
+            padding: 12px 14px; border-bottom: 1px solid var(--border);
+            display: flex; align-items: center; justify-content: space-between;
+            background: #F8FAFC; font-size: 12.5px; font-weight: 800; color: var(--text);
+        }
+        .notif-dd-list { max-height: 360px; overflow-y: auto; }
+        .notif-item {
+            padding: 11px 14px; border-bottom: 1px solid #F1F5F9;
+            display: flex; gap: 10px; align-items: flex-start; cursor: pointer;
+            transition: background 0.12s; text-decoration: none; color: inherit;
+        }
+        .notif-item:hover { background: #F8FAFC; }
+        .notif-item.unread { background: #FEF2F2; }
+        .notif-item.unread:hover { background: #FEE2E2; }
+        .notif-item-icon {
+            width: 30px; height: 30px; border-radius: 8px; flex-shrink: 0;
+            background: #FEE2E2; color: #DC2626; display: flex; align-items: center; justify-content: center;
+            font-size: 13px;
+        }
+        .notif-item-body { flex: 1; min-width: 0; }
+        .notif-item-title { font-size: 12px; font-weight: 700; color: #0F172A; line-height: 1.3; }
+        .notif-item-msg { font-size: 11.5px; color: #475569; margin-top: 3px; word-break: break-word; }
+        .notif-item-meta { font-size: 10px; color: #94A3B8; margin-top: 4px; }
+        #live-notif-toast-container {
+            position: fixed; top: 76px; right: 20px; z-index: 1300;
+            display: flex; flex-direction: column; gap: 10px; max-width: 390px; width: calc(100vw - 32px);
+            pointer-events: none;
+        }
+        .anomaly-toast {
+            pointer-events: auto; background: #FFFFFF; border: 1.5px solid #EF4444;
+            border-left: 5px solid #DC2626; border-radius: 12px; padding: 14px 16px;
+            box-shadow: 0 14px 35px rgba(185, 28, 28, 0.22);
+            display: flex; gap: 12px; align-items: flex-start; animation: scaleIn 0.2s ease-out;
+        }
+        .anomaly-toast-title { font-size: 13px; font-weight: 800; color: #991B1B; }
+        .anomaly-toast-msg { font-size: 12px; color: #334155; margin-top: 3px; }
+        .anomaly-toast-actions { display: flex; gap: 8px; margin-top: 8px; align-items: center; }
+
         /* MODAL */
         .modal-overlay {
             display: none; position: fixed; inset: 0;
@@ -859,7 +1007,7 @@
     <!-- SEBN SIDEBAR -->
     <aside class="sidebar" id="sidebar">
         <div class="sidebar-header">
-            <a href="{{ url_for('dashboard' if role == 'admin' else 'pma_dashboard') }}" class="sebn-brand">
+            <a href="{{ url_for('dashboard' if is_admin else 'pma_dashboard') }}" class="sebn-brand">
                 <div class="sebn-logo-icon">
                     <span>SEBN</span>
                 </div>
@@ -977,6 +1125,18 @@
                 <span class="nav-icon"><i class="fa-solid fa-graduation-cap"></i></span>
                 <span class="nav-label">Formation</span>
             </a>
+            <a href="{{ url_for('training_followups') }}"
+               class="nav-item {% if request.endpoint == 'training_followups' %}active{% endif %}"
+               data-tooltip="Alertes &amp; Suivi Examens">
+                <span class="nav-icon"><i class="fa-solid fa-bell"></i></span>
+                <span class="nav-label">Alertes Examens</span>
+            </a>
+            <a href="{{ url_for('resigned_technicians') }}"
+               class="nav-item {% if request.endpoint == 'resigned_technicians' %}active{% endif %}"
+               data-tooltip="Techniciens Démissionnés">
+                <span class="nav-icon"><i class="fa-solid fa-user-slash"></i></span>
+                <span class="nav-label">Techs Démissionnés</span>
+            </a>
             <a href="{{ url_for('manager_plan') }}"
                class="nav-item {% if request.endpoint in ['manager_plan','manager_plan_add_meeting','manager_plan_add_action','manager_plan_update_action','manager_plan_delete_action'] %}active{% endif %}"
                data-tooltip="Plan d'action">
@@ -1014,7 +1174,7 @@
             {% endif %}
 
             <!-- ── ADMINISTRATION ──────────────────────────── -->
-            {% if session.get('role') in ['OWNER', 'ADMIN', 'admin'] %}
+            {% if is_admin %}
             <div class="nav-section-title">Administration</div>
             <a href="{{ url_for('admin') }}"
                class="nav-item {% if request.endpoint == 'admin' %}active{% endif %}"
@@ -1058,7 +1218,7 @@
                         {% else %}Utilisateur{% endif %}
                     </div>
                 </div>
-                <a href="{{ url_for('logout') }}" onclick="sessionStorage.clear();" class="logout-link" title="Déconnexion">
+                <a href="{{ url_for('logout') }}" onclick="return sebnHandleLogout(event);" class="logout-link" id="sidebar-logout-btn" title="Déconnexion">
                     <i class="fa-solid fa-right-from-bracket"></i>
                 </a>
             </div>
@@ -1088,7 +1248,32 @@
                     <i class="fa-regular fa-calendar"></i>
                     <span id="current-date"></span>
                 </div>
+                {% if session.get('user') %}
+                <div class="notif-bell-wrap" id="notif-bell-wrap">
+                    <button type="button" class="notif-bell-btn" id="notif-bell-btn" title="Alertes &amp; Notifications" onclick="toggleNotifDropdown(event)">
+                        <i class="fa-solid fa-bell"></i>
+                        <span class="notif-badge" id="notif-unread-badge">0</span>
+                    </button>
+                    <div class="notif-dropdown" id="notif-dropdown">
+                        <div class="notif-dd-hdr">
+                            <span><i class="fa-solid fa-triangle-exclamation" style="color:#DC2626;"></i> Alertes &amp; Anomalies</span>
+                            <button type="button" onclick="markAllNotifsRead()" style="background:none; border:none; color:var(--primary); font-size:11px; font-weight:700; cursor:pointer;">
+                                Tout marquer lu
+                            </button>
+                        </div>
+                        <div class="notif-dd-list" id="notif-dd-list">
+                            <div style="padding:20px; text-align:center; color:#94A3B8; font-size:12px;">Aucune alerte récente.</div>
+                        </div>
+                    </div>
+                </div>
+                {% endif %}
                 {% block topbar_actions %}{% endblock %}
+                {% if session.get('user') %}
+                <a href="{{ url_for('logout') }}" onclick="return sebnHandleLogout(event);" class="topbar-logout-btn" id="topbar-logout-btn" title="Déconnexion ({{ session.get('name') or session.get('user') }})">
+                    <i class="fa-solid fa-right-from-bracket"></i>
+                    <span class="logout-txt">Déconnexion</span>
+                </a>
+                {% endif %}
             </div>
         </header>
 
@@ -1114,12 +1299,15 @@
         </div>
 
         <footer class="app-footer" style="padding:18px 24px; margin-top:auto; font-size:11.5px; color:#94A3B8; text-align:center; border-top:1px solid #E2E8F0;">
-            © SEBN-TN Maintenance System — Développé par Mohamed Aissaoui
+            © SEBN-TN Maintenance System — Développé par Mohamed Issaoui
         </footer>
     </main>
 </div>
 
 <div id="page-loader"></div>
+{% if session.get('user') %}
+<div id="live-notif-toast-container" aria-live="assertive"></div>
+{% endif %}
 
 {% block extra_modals %}{% endblock %}
 
@@ -1277,13 +1465,239 @@ function closeSidebar() {
 })();
 
 /* ═══════════════════════════════════════════════════
-   STRICT SESSION LIFECYCLE (LOGOUT ON BROWSER CLOSE)
+   STRICT SESSION LIFECYCLE, LOGOUT & BFCACHE GUARD
 ═══════════════════════════════════════════════════ */
+var __sebnLoggingOut = false;
+
+function sebnHandleLogout(ev) {
+    if (ev) ev.preventDefault();
+    if (__sebnLoggingOut) return false;
+    __sebnLoggingOut = true;
+    try {
+        localStorage.setItem('sebn_logged_out_at', String(Date.now()));
+        localStorage.removeItem('sebn_active_tabs');
+        localStorage.removeItem('sebn_blank_grace');
+        sessionStorage.clear();
+    } catch (e) {}
+    window.location.replace('/logout');
+    return false;
+}
+
+{% if session.get('user') %}
 (function() {
-    if (!sessionStorage.getItem('sebn_session_live')) {
-        sessionStorage.setItem('sebn_session_live', '1');
+    var TAB_KEY = 'sebn_active_tabs';
+    var BLANK_KEY = 'sebn_blank_grace';
+    var curTok = window.__sebnCurTok || '';
+    var tabId = window.__sebnTabId || sessionStorage.getItem('sebn_tab_id') || 't_main';
+
+    function updateHeartbeat() {
+        if (__sebnLoggingOut || !curTok) return;
+        try {
+            var now = Date.now();
+            var map = JSON.parse(localStorage.getItem(TAB_KEY) || '{}');
+            Object.keys(map).forEach(function(k) {
+                if (!map[k] || (now - (map[k].ts || 0)) > 20000) delete map[k];
+            });
+            map[tabId] = { tok: curTok, ts: now };
+            localStorage.setItem(TAB_KEY, JSON.stringify(map));
+        } catch (e) {}
     }
+
+    function removeTabFromMap() {
+        if (__sebnLoggingOut) return;
+        try {
+            var map = JSON.parse(localStorage.getItem(TAB_KEY) || '{}');
+            delete map[tabId];
+            localStorage.setItem(TAB_KEY, JSON.stringify(map));
+        } catch (e) {}
+    }
+
+    updateHeartbeat();
+    setInterval(updateHeartbeat, 3000);
+    window.addEventListener('pagehide', removeTabFromMap);
+    window.addEventListener('beforeunload', removeTabFromMap);
+
+    // Allow deliberate target="_blank" or Ctrl/middle-click tabs to inherit session
+    document.addEventListener('click', function(e) {
+        var a = e.target && e.target.closest ? e.target.closest('a[href]') : null;
+        if (!a) return;
+        if (a.getAttribute('target') === '_blank' || e.ctrlKey || e.metaKey || e.shiftKey) {
+            try { localStorage.setItem(BLANK_KEY, JSON.stringify({ tok: curTok, ts: Date.now() })); } catch (err) {}
+        }
+    });
+
+    // Cross-tab logout sync
+    window.addEventListener('storage', function(e) {
+        if (e.key === 'sebn_logged_out_at' && e.newValue) {
+            try { sessionStorage.clear(); } catch (err) {}
+            window.location.replace('/login?logged_out=1');
+        }
+    });
+
+    // Prevent browser Back button / BFcache from showing protected pages after logout
+    window.addEventListener('pageshow', function(e) {
+        var navEntries = (performance && performance.getEntriesByType) ? performance.getEntriesByType('navigation') : [];
+        var isBackForward = e.persisted || (navEntries.length && navEntries[0].type === 'back_forward');
+        if (isBackForward) {
+            fetch('/api/auth/status', { cache: 'no-store', credentials: 'same-origin' })
+                .then(function(r) {
+                    if (!r.ok) {
+                        document.documentElement.style.visibility = 'hidden';
+                        try { sessionStorage.clear(); } catch (err) {}
+                        window.location.replace('/login?logged_out=1');
+                    }
+                })
+                .catch(function() {
+                    window.location.replace('/login?logged_out=1');
+                });
+        }
+    });
 })();
+{% endif %}
+
+/* ═══════════════════════════════════════════════════
+   LIVE WEB NOTIFICATIONS (ANOMALY BROADCAST)
+═══════════════════════════════════════════════════ */
+{% if session.get('user') %}
+function _escHtml(s) {
+    return String(s || '').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
+}
+function toggleNotifDropdown(ev) {
+    if (ev) ev.stopPropagation();
+    const dd = document.getElementById('notif-dropdown');
+    if (dd) dd.classList.toggle('open');
+}
+document.addEventListener('click', function(e) {
+    const wrap = document.getElementById('notif-bell-wrap');
+    const dd = document.getElementById('notif-dropdown');
+    if (dd && wrap && !wrap.contains(e.target)) dd.classList.remove('open');
+});
+async function markNotifRead(notifId, goUrl) {
+    try {
+        await fetch('/api/notifications/' + notifId + '/read', { method: 'POST', headers: {'X-Requested-With': 'XMLHttpRequest'} });
+    } catch (e) {}
+    if (goUrl) window.location.href = goUrl;
+    else pollWebNotifications(false);
+}
+async function markAllNotifsRead() {
+    try {
+        await fetch('/api/notifications/read-all', { method: 'POST', headers: {'X-Requested-With': 'XMLHttpRequest'} });
+        pollWebNotifications(false);
+    } catch (e) {}
+}
+function dismissAnomalyToast(notifId) {
+    const el = document.getElementById('anomaly-toast-' + notifId);
+    if (el) el.remove();
+    try {
+        const dismissed = JSON.parse(sessionStorage.getItem('sebn_dismissed_toasts') || '[]');
+        if (!dismissed.includes(notifId)) {
+            dismissed.push(notifId);
+            sessionStorage.setItem('sebn_dismissed_toasts', JSON.stringify(dismissed.slice(-50)));
+        }
+    } catch (e) {}
+}
+function renderLiveAnomalyToast(n) {
+    const box = document.getElementById('live-notif-toast-container');
+    if (!box || document.getElementById('anomaly-toast-' + n.id)) return;
+    let dismissed = [];
+    try { dismissed = JSON.parse(sessionStorage.getItem('sebn_dismissed_toasts') || '[]'); } catch (e) {}
+    if (dismissed.includes(n.id)) return;
+
+    const el = document.createElement('div');
+    el.className = 'anomaly-toast';
+    el.id = 'anomaly-toast-' + n.id;
+    const targetUrl = n.link_url || '/interventions';
+    const isInt = (n.notif_type === 'INTERVENTION');
+    const isExam = (n.notif_type === 'EXAM_ELIGIBILITY' || n.notif_type === 'EXAM_FOLLOWUP');
+    const iconHtml = isInt
+        ? '<div class="notif-item-icon" style="background:#EDE9FE; color:#5B21B6;"><i class="fa-solid fa-wrench"></i></div>'
+        : isExam
+            ? '<div class="notif-item-icon" style="background:#FEF3C7; color:#B45309;"><i class="fa-solid fa-graduation-cap"></i></div>'
+            : '<div class="notif-item-icon"><i class="fa-solid fa-triangle-exclamation"></i></div>';
+    el.style.borderColor = isInt ? '#7C3AED' : (isExam ? '#D97706' : '#EF4444');
+    el.style.borderLeftColor = isInt ? '#5B21B6' : (isExam ? '#B45309' : '#DC2626');
+    el.innerHTML = `
+        ${iconHtml}
+        <div style="flex:1; min-width:0;">
+            <div class="anomaly-toast-title" style="color:${isInt ? '#4C1D95' : (isExam ? '#92400E' : '#991B1B')};">${_escHtml(n.title)}</div>
+            <div class="anomaly-toast-msg">${_escHtml(n.message)}</div>
+            <div style="font-size:10.5px; color:#64748B; margin-top:4px;">Par ${_escHtml(n.created_by || 'Système')} · ${_escHtml((n.created_at || '').slice(0,16))}</div>
+            <div class="anomaly-toast-actions">
+                <a href="${_escHtml(targetUrl)}" onclick="markNotifRead(${n.id}, '${_escHtml(targetUrl)}'); return false;"
+                   class="btn ${isInt ? 'btn-primary' : 'btn-danger'} btn-xs" style="text-decoration:none; padding:4px 10px; font-size:11px;">
+                   Consulter
+                </a>
+                <button type="button" onclick="markNotifRead(${n.id}, ''); dismissAnomalyToast(${n.id});"
+                        class="btn btn-secondary btn-xs" style="padding:4px 9px; font-size:11px;">
+                   Marquer lu
+                </button>
+                <button type="button" onclick="dismissAnomalyToast(${n.id})"
+                        style="margin-left:auto; background:none; border:none; color:#94A3B8; cursor:pointer; font-size:13px;" title="Fermer">
+                   <i class="fa-solid fa-xmark"></i>
+                </button>
+            </div>
+        </div>
+    `;
+    box.appendChild(el);
+}
+async function pollWebNotifications(showToasts) {
+    try {
+        const res = await fetch('/api/notifications', { cache: 'no-store', headers: {'X-Requested-With': 'XMLHttpRequest'} });
+        if (res.status === 401) {
+            try { sessionStorage.clear(); } catch (e) {}
+            window.location.replace('/login?logged_out=1');
+            return;
+        }
+        if (!res.ok) return;
+        const data = await res.json();
+        const notifs = data.notifications || [];
+        const unread = data.unread_count || 0;
+
+        const btn = document.getElementById('notif-bell-btn');
+        const badge = document.getElementById('notif-unread-badge');
+        const list = document.getElementById('notif-dd-list');
+
+        if (badge) {
+            badge.textContent = unread > 99 ? '99+' : String(unread);
+            badge.style.display = unread > 0 ? 'inline-block' : 'none';
+        }
+        if (btn) btn.classList.toggle('has-unread', unread > 0);
+
+        if (list) {
+            if (!notifs.length) {
+                list.innerHTML = '<div style="padding:20px; text-align:center; color:#94A3B8; font-size:12px;">Aucune alerte récente.</div>';
+            } else {
+                list.innerHTML = notifs.map(n => {
+                    const cls = n.is_read ? '' : 'unread';
+                    const target = _escHtml(n.link_url || '/interventions');
+                    const ddIcon = n.notif_type === 'INTERVENTION'
+                        ? '<div class="notif-item-icon" style="background:#EDE9FE; color:#5B21B6;"><i class="fa-solid fa-wrench"></i></div>'
+                        : (n.notif_type === 'EXAM_ELIGIBILITY' || n.notif_type === 'EXAM_FOLLOWUP')
+                            ? '<div class="notif-item-icon" style="background:#FEF3C7; color:#B45309;"><i class="fa-solid fa-graduation-cap"></i></div>'
+                            : '<div class="notif-item-icon"><i class="fa-solid fa-triangle-exclamation"></i></div>';
+                    return `
+                        <a href="${target}" class="notif-item ${cls}" onclick="markNotifRead(${n.id}, '${target}'); return false;">
+                            ${ddIcon}
+                            <div class="notif-item-body">
+                                <div class="notif-item-title">${_escHtml(n.title)}</div>
+                                <div class="notif-item-msg">${_escHtml(n.message)}</div>
+                                <div class="notif-item-meta">${_escHtml(n.created_by || '')} · ${_escHtml((n.created_at || '').slice(0,16))}</div>
+                            </div>
+                        </a>
+                    `;
+                }).join('');
+            }
+        }
+        if (showToasts !== false) {
+            notifs.filter(n => !n.is_read).slice(0, 3).forEach(renderLiveAnomalyToast);
+        }
+    } catch (e) {}
+}
+document.addEventListener('DOMContentLoaded', function() {
+    pollWebNotifications(true);
+    setInterval(function() { pollWebNotifications(true); }, 10000);
+});
+{% endif %}
 </script>
 {% block extra_js %}{% endblock %}
 </body>

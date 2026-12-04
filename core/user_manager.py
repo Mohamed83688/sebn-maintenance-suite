@@ -1,8 +1,10 @@
+import datetime
 import sqlite3
 import os
 import time
 import json
 import logging
+import re
 from typing import Optional, List, Dict, Any, Tuple
 from werkzeug.security import generate_password_hash, check_password_hash
 
@@ -94,9 +96,62 @@ class UserManager:
             if "diploma" not in existing_cols:
                 cur.execute("ALTER TABLE users ADD COLUMN diploma TEXT DEFAULT ''")
 
+            if "email" not in existing_cols:
+                try:
+                    cur.execute("ALTER TABLE users ADD COLUMN email VARCHAR(255) DEFAULT ''")
+                except Exception:
+                    pass
+
+            if "zone" not in existing_cols:
+                try:
+                    cur.execute("ALTER TABLE users ADD COLUMN zone VARCHAR(150) DEFAULT ''")
+                except Exception:
+                    pass
+
+            if "employment_status" not in existing_cols:
+                try:
+                    cur.execute("ALTER TABLE users ADD COLUMN employment_status VARCHAR(30) DEFAULT 'ACTIVE'")
+                except Exception:
+                    pass
+
+            if "resignation_date" not in existing_cols:
+                try:
+                    cur.execute("ALTER TABLE users ADD COLUMN resignation_date VARCHAR(20) DEFAULT ''")
+                except Exception:
+                    pass
+
+            if "resignation_reason" not in existing_cols:
+                try:
+                    cur.execute("ALTER TABLE users ADD COLUMN resignation_reason TEXT DEFAULT ''")
+                except Exception:
+                    pass
+
+            try:
+                cur.execute("UPDATE users SET employment_status = 'ACTIVE' WHERE employment_status IS NULL OR employment_status = ''")
+            except Exception:
+                pass
+
             cur.execute("CREATE INDEX IF NOT EXISTS idx_users_username ON users(username)")
             cur.execute("CREATE INDEX IF NOT EXISTS idx_users_matricule ON users(matricule)")
             cur.execute("CREATE INDEX IF NOT EXISTS idx_users_role ON users(role)")
+
+            cur.execute("""
+                CREATE TABLE IF NOT EXISTS technician_events (
+                    id             INTEGER PRIMARY KEY AUTOINCREMENT,
+                    user_id        INTEGER NOT NULL,
+                    matricule      TEXT    NOT NULL DEFAULT '',
+                    event_category TEXT    NOT NULL DEFAULT 'FORMATION',
+                    title          TEXT    NOT NULL,
+                    level_or_grade TEXT    DEFAULT '',
+                    issuer         TEXT    DEFAULT '',
+                    event_date     TEXT    NOT NULL,
+                    notes          TEXT    DEFAULT '',
+                    created_by     TEXT    DEFAULT '',
+                    created_at     DATETIME DEFAULT CURRENT_TIMESTAMP
+                )
+            """)
+            cur.execute("CREATE INDEX IF NOT EXISTS idx_te_user ON technician_events(user_id)")
+            cur.execute("CREATE INDEX IF NOT EXISTS idx_te_mat  ON technician_events(matricule)")
             conn.commit()
 
     def _seed_default_accounts(self):
@@ -242,10 +297,12 @@ class UserManager:
         u_clean = username.strip()
         with self._get_conn() as conn:
             cur = conn.cursor()
-            # Check by username or by matricule
+            # Check by username or by matricule; block inactive or resigned accounts
             cur.execute("""
                 SELECT * FROM users 
-                WHERE (LOWER(username) = LOWER(?) OR LOWER(matricule) = LOWER(?)) AND is_active = 1
+                WHERE (LOWER(username) = LOWER(?) OR LOWER(matricule) = LOWER(?))
+                  AND is_active = 1
+                  AND COALESCE(employment_status, 'ACTIVE') != 'RESIGNED'
             """, (u_clean, u_clean))
             row = cur.fetchone()
             if not row:
@@ -266,7 +323,9 @@ class UserManager:
         with self._get_conn() as conn:
             cur = conn.cursor()
             cur.execute("""
-                SELECT id, name, matricule, username, role, shift, is_active, created_at, updated_at, last_login, technician_level, photo, hire_date, phone, address, education_level, diploma 
+                SELECT id, name, matricule, username, role, shift, is_active, created_at, updated_at, last_login,
+                       technician_level, photo, hire_date, phone, address, education_level, diploma, email,
+                       zone, COALESCE(employment_status, 'ACTIVE') AS employment_status, resignation_date, resignation_reason
                 FROM users 
                 ORDER BY 
                     CASE role 
@@ -277,6 +336,23 @@ class UserManager:
                     END, name ASC
             """)
             return [dict(r) for r in cur.fetchall()]
+
+    def get_all_active_user_emails(self) -> List[str]:
+        """Returns unique non-empty valid email addresses across all active users."""
+        emails = []
+        seen = set()
+        try:
+            with self._get_conn() as conn:
+                cur = conn.cursor()
+                cur.execute("SELECT email FROM users WHERE is_active = 1 AND email IS NOT NULL AND email != ''")
+                for row in cur.fetchall():
+                    em = str(row["email"] or "").strip()
+                    if em and "@" in em and "." in em and em.lower() not in seen:
+                        seen.add(em.lower())
+                        emails.append(em)
+        except Exception as e:
+            logger.warning(f"get_all_active_user_emails error: {e}")
+        return emails
 
     def get_user_by_id(self, user_id: int) -> Optional[Dict[str, Any]]:
         with self._get_conn() as conn:
@@ -297,15 +373,31 @@ class UserManager:
         if not lvl:
             return 'Level 0'
         s = str(lvl).strip().upper()
-        if '100' in s or 'LEVEL 4' in s or 'LEVEL4' in s or 'EXPERT' in s or s == '4':
+        # Legacy percentage tokens first so 'LEVEL 25%' / 'LEVEL 50%' never collide with 'LEVEL 2' / 'LEVEL 5'
+        if '100' in s:
             return 'Level 4'
-        if '75' in s or 'LEVEL 3' in s or 'LEVEL3' in s or s == '3':
+        if '75' in s:
             return 'Level 3'
-        if '50' in s or 'LEVEL 2' in s or 'LEVEL2' in s or s == '2':
+        if '50' in s:
             return 'Level 2'
-        if '25' in s or 'LEVEL 1' in s or 'LEVEL1' in s or s == '1':
+        if '25' in s:
             return 'Level 1'
-        if '0' in s or 'BASE' in s or 'DÉBUTANT' in s or 'DEBUTANT' in s:
+        if '0%' in s:
+            return 'Level 0'
+        m = re.search(r'\bLEVEL\s*([0-5])\b', s)
+        if m:
+            return f"Level {m.group(1)}"
+        if 'FORMATEUR' in s or s == '5':
+            return 'Level 5'
+        if 'EXPERT' in s or s == '4':
+            return 'Level 4'
+        if 'COMPETENT' in s or 'COMPÉTENT' in s or s == '3':
+            return 'Level 3'
+        if 'INTERMEDIAIRE' in s or 'INTERMÉDIAIRE' in s or s == '2':
+            return 'Level 2'
+        if 'DEBUTANT' in s or 'DÉBUTANT' in s or s == '1':
+            return 'Level 1'
+        if s == '0' or 'INITIAL' in s or 'NON QUALIFI' in s or 'BASE' in s:
             return 'Level 0'
         return 'Level 0'
 
@@ -320,12 +412,14 @@ class UserManager:
         is_active: bool = True,
         technician_level: str = None,
         photo: str = None,
-        hire_date: str = None
+        hire_date: str = None,
+        email: str = ''
     ) -> Tuple[bool, str, Optional[int]]:
         """Creates a new user with hashed password."""
         name = name.strip()
         username = username.strip()
         matricule = matricule.strip()
+        email = (email or '').strip()
         role = role.strip().upper()
         if role not in ('OWNER', 'ADMIN', 'TECHNICIAN', 'USER'):
             role = 'TECHNICIAN'
@@ -367,15 +461,15 @@ class UserManager:
             if "nom" in cols and "prenom" in cols:
                 cur.execute("""
                     INSERT INTO users (
-                        nom, prenom, name, matricule, username, password_hash, role, shift, is_active, status, technician_level, photo, hire_date, created_at, updated_at
-                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)
-                """, (nom, prenom, name, matricule or '', username, pwd_hash, role, shift, active_int, st_text, technician_level, photo, hire_date or ''))
+                        nom, prenom, name, matricule, username, password_hash, role, shift, is_active, status, technician_level, photo, hire_date, email, created_at, updated_at
+                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)
+                """, (nom, prenom, name, matricule or '', username, pwd_hash, role, shift, active_int, st_text, technician_level, photo, hire_date or '', email))
             else:
                 cur.execute("""
                     INSERT INTO users (
-                        name, matricule, username, password_hash, role, shift, is_active, technician_level, photo, hire_date, created_at, updated_at
-                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)
-                """, (name, matricule or '', username, pwd_hash, role, shift, active_int, technician_level, photo, hire_date or ''))
+                        name, matricule, username, password_hash, role, shift, is_active, technician_level, photo, hire_date, email, created_at, updated_at
+                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)
+                """, (name, matricule or '', username, pwd_hash, role, shift, active_int, technician_level, photo, hire_date or '', email))
 
             conn.commit()
             new_id = cur.lastrowid
@@ -415,7 +509,8 @@ class UserManager:
         phone: str = None,
         address: str = None,
         education_level: str = None,
-        diploma: str = None
+        diploma: str = None,
+        email: str = None
     ) -> Tuple[bool, str]:
         """Updates user profile information."""
         name = name.strip()
@@ -435,7 +530,7 @@ class UserManager:
 
         with self._get_conn() as conn:
             cur = conn.cursor()
-            cur.execute("SELECT id, role, phone, address, education_level, diploma, hire_date, photo FROM users WHERE id = ?", (user_id,))
+            cur.execute("SELECT id, role, phone, address, education_level, diploma, hire_date, photo, email FROM users WHERE id = ?", (user_id,))
             target = cur.fetchone()
             if not target:
                 return False, "Utilisateur introuvable."
@@ -461,12 +556,13 @@ class UserManager:
             final_address = address if address is not None else target_dict.get("address", "")
             final_edu = education_level if education_level is not None else target_dict.get("education_level", "")
             final_diploma = diploma if diploma is not None else target_dict.get("diploma", "")
+            final_email = email.strip() if email is not None else target_dict.get("email", "")
 
             cur.execute("""
                 UPDATE users 
                 SET name = ?, username = ?, matricule = ?, role = ?, shift = ?, is_active = ?, 
                     technician_level = ?, photo = ?, hire_date = ?, phone = ?, address = ?, 
-                    education_level = ?, diploma = ?, updated_at = CURRENT_TIMESTAMP
+                    education_level = ?, diploma = ?, email = ?, updated_at = CURRENT_TIMESTAMP
                 WHERE id = ?
             """, (
                 name,
@@ -482,6 +578,7 @@ class UserManager:
                 final_address,
                 final_edu,
                 final_diploma,
+                final_email,
                 user_id
             ))
             conn.commit()
@@ -612,10 +709,17 @@ class UserManager:
                 
             u = dict(row)
             user_id = u["id"]
+            u["employment_status"] = str(u.get("employment_status") or "ACTIVE").upper()
+            u["resignation_date"] = str(u.get("resignation_date") or "").strip()
+            u["resignation_reason"] = str(u.get("resignation_reason") or "").strip()
+            u["zone"] = self._resolve_user_zone(conn, u)
+            u["formatted_resignation_date"] = self._format_date_fr(u["resignation_date"])
             
             # Auto-calculate Seniority using calculate_seniority from core.org_manager
+            # If technician has resigned, compute seniority up to resignation_date
             from core.org_manager import calculate_seniority
-            u["seniority"] = calculate_seniority(u.get("hire_date"))
+            as_of = self._parse_date_safe(u["resignation_date"]) if u["employment_status"] == "RESIGNED" else None
+            u["seniority"] = calculate_seniority(u.get("hire_date"), as_of_date=as_of)
             
             # Resolve direct supervisor from org_assignments (or by shift if unassigned)
             supervisor = {
@@ -697,6 +801,7 @@ class UserManager:
                     ed = dict(er)
                     is_pass = (ed.get("status") == "passed")
                     exams.append({
+                        "attempt_id": ed.get("id"),
                         "name": ed.get("exam_title") or f"Examen #{ed.get('exam_id')}",
                         "type": "Validation" if is_pass else "Echec",
                         "status": "RÉUSSI" if is_pass else "ÉCHOUÉ",
@@ -704,30 +809,64 @@ class UserManager:
                         "date": (ed.get("submitted_at") or ed.get("started_at") or "")[:10],
                         "score": f"{ed.get('score', 0)}/{ed.get('number_of_questions', 0)}",
                         "percentage": round(ed.get("percentage") or 0, 1),
-                        "notes": f"Score: {ed.get('score')}/{ed.get('number_of_questions')} ({round(ed.get('percentage') or 0, 1)}%)"
+                        "notes": f"Score: {ed.get('score')}/{ed.get('number_of_questions')} ({round(ed.get('percentage') or 0, 1)}%)",
+                        "source": "exam_attempt",
                     })
             except Exception as e:
                 logger.warning(f"Could not load exam attempts for user {user_id}: {e}")
                 
-            # Also check tech_db JSON file if extra exams or validation events exist
+            # Fetch manual technician events (Soft Skills, Certificats, Formations, Validations)
+            manual_events = self.get_technician_events(user_id, u.get("matricule") or "")
+            u["soft_skills"] = [ev for ev in manual_events if ev["event_category"] == "SOFT_SKILL"]
+            u["certificates"] = [ev for ev in manual_events if ev["event_category"] == "CERTIFICAT"]
+            u["manual_events"] = manual_events
+
+            cat_labels = {
+                "SOFT_SKILL": ("Soft Skill", "Soft Skill"),
+                "CERTIFICAT": ("Certificat", "Certificat"),
+                "FORMATION":  ("Formation", "Formation"),
+                "VALIDATION": ("Validation", "RÉUSSI"),
+                "ECHEC":      ("Echec", "ÉCHOUÉ"),
+            }
+            for ev in manual_events:
+                t_lbl, s_lbl = cat_labels.get(ev["event_category"], ("Formation", "Formation"))
+                exams.append({
+                    "event_id": ev["id"],
+                    "event_category": ev["event_category"],
+                    "name": ev["title"],
+                    "type": t_lbl,
+                    "status": s_lbl,
+                    "exam_level": ev.get("level_or_grade") or "",
+                    "issuer": ev.get("issuer") or "",
+                    "date": (ev.get("event_date") or "")[:10],
+                    "notes": ev.get("notes") or "",
+                    "source": "manual",
+                })
+
+            # Also check tech_db JSON file if legacy extra exams or validation events exist
             try:
                 safe_mat = str(u.get("matricule") or "").replace("/", "_").replace("\\", "_").strip()
                 p = os.path.join(self.data_dir, "Technicians", f"{safe_mat}.json")
                 if os.path.exists(p):
                     with open(p, "r", encoding="utf-8") as f:
                         j_data = json.load(f)
-                        for j_ex in j_data.get("exams", []):
-                            # Add if not duplicate
-                            if not any(e.get("name") == j_ex.get("name") and e.get("date") == j_ex.get("date") for e in exams):
-                                exams.append(j_ex)
+                        for j_idx, j_ex in enumerate(j_data.get("exams", [])):
+                            j_name = j_ex.get("name") or j_ex.get("notes") or j_ex.get("type") or "Événement"
+                            if not any(e.get("name") == j_name and e.get("date") == j_ex.get("date") for e in exams):
+                                item = dict(j_ex)
+                                item.setdefault("name", j_name)
+                                item["legacy_index"] = j_idx
+                                item["source"] = "legacy"
+                                exams.append(item)
             except Exception:
                 pass
-                
+
+            exams.sort(key=lambda x: str(x.get("date") or ""), reverse=True)
             u["exams"] = exams
             
-            # Calculate progression percentage (Level 0 = 0%, Level 1 = 25%, Level 2 = 50%, Level 3 = 75%, Level 4 = 100%)
+            # Calculate progression percentage (Level 0 = 0%, Level 1 = 20%, ..., Level 5 = 100%)
             lvl_norm = self.normalize_level(u.get("technician_level"))
-            lvl_map = {"Level 0": 0, "Level 1": 25, "Level 2": 50, "Level 3": 75, "Level 4": 100}
+            lvl_map = {"Level 0": 0, "Level 1": 20, "Level 2": 40, "Level 3": 60, "Level 4": 80, "Level 5": 100}
             u["progression_pct"] = lvl_map.get(lvl_norm, 0)
             u["technician_level"] = lvl_norm
             
@@ -745,7 +884,8 @@ class UserManager:
         name: Optional[str] = None,
         matricule: Optional[str] = None,
         technician_level: Optional[str] = None,
-        photo: Optional[str] = None
+        photo: Optional[str] = None,
+        zone: Optional[str] = None
     ) -> Tuple[bool, str, Optional[Dict[str, Any]]]:
         """
         Updates technician employee profile fields in users table and syncs
@@ -772,6 +912,7 @@ class UserManager:
             new_address = str(address or "").strip()
             new_edu = str(education_level or "").strip()
             new_diploma = str(diploma or "").strip()
+            new_zone = str(zone).strip() if zone is not None else str(target.get("zone") or "").strip()
 
             cur.execute("""
                 UPDATE users
@@ -785,6 +926,7 @@ class UserManager:
                     address = ?,
                     education_level = ?,
                     diploma = ?,
+                    zone = ?,
                     updated_at = CURRENT_TIMESTAMP
                 WHERE id = ?
             """, (
@@ -798,6 +940,7 @@ class UserManager:
                 new_address,
                 new_edu,
                 new_diploma,
+                new_zone,
                 user_id
             ))
 
@@ -842,3 +985,463 @@ class UserManager:
 
             full_profile = self.get_technician_full_profile(user_id)
             return True, f"Fiche de {new_name} mise à jour avec succès.", full_profile
+
+    # ── Technician Events (Soft Skills, Certificats, Formations, Validations) ──
+
+    @staticmethod
+    def normalize_event_category(raw_cat: str) -> str:
+        c = str(raw_cat or "").strip().upper().replace(" ", "_")
+        if c in ("SOFT_SKILL", "SOFTSKILL", "SOFT_SKILLS", "COMPETENCE", "COMPÉTENCE"):
+            return "SOFT_SKILL"
+        if c in ("CERTIFICAT", "CERTIFICATE", "CERTIFICATION", "CERT"):
+            return "CERTIFICAT"
+        if c in ("VALIDATION", "REUSSI", "RÉUSSI", "SUCCES", "SUCCÈS"):
+            return "VALIDATION"
+        if c in ("ECHEC", "ÉCHEC", "FAILED", "FAIL"):
+            return "ECHEC"
+        return "FORMATION"
+
+    def add_technician_event(
+        self,
+        user_id: int,
+        matricule: str,
+        event_category: str,
+        title: str,
+        level_or_grade: str = "",
+        issuer: str = "",
+        event_date: str = "",
+        notes: str = "",
+        created_by: str = "",
+    ) -> Tuple[bool, str, Optional[int]]:
+        """Persists a manual technician event (Soft Skill, Certificat, Formation, Validation, Echec)."""
+        cat = self.normalize_event_category(event_category)
+        clean_title = (title or "").strip()
+        if not clean_title:
+            return False, "Le titre / nom de l'événement est requis.", None
+        clean_date = (event_date or "").strip() or datetime.datetime.now().strftime("%Y-%m-%d")
+
+        with self._get_conn() as conn:
+            cur = conn.cursor()
+            cur.execute("""
+                INSERT INTO technician_events (
+                    user_id, matricule, event_category, title,
+                    level_or_grade, issuer, event_date, notes, created_by
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+            """, (
+                int(user_id),
+                str(matricule or "").strip(),
+                cat,
+                clean_title,
+                str(level_or_grade or "").strip(),
+                str(issuer or "").strip(),
+                clean_date,
+                str(notes or "").strip(),
+                str(created_by or "").strip(),
+            ))
+            ev_id = cur.lastrowid
+            conn.commit()
+        return True, f"Événement '{clean_title}' ajouté avec succès.", ev_id
+
+    def get_technician_events(self, user_id: int, matricule: str = "") -> List[Dict[str, Any]]:
+        """Fetches all manual events (Soft Skills, Certificats, etc.) for a technician."""
+        mat = str(matricule or "").strip()
+        with self._get_conn() as conn:
+            cur = conn.cursor()
+            if mat:
+                cur.execute("""
+                    SELECT * FROM technician_events
+                    WHERE user_id = ? OR (matricule != '' AND LOWER(matricule) = LOWER(?))
+                    ORDER BY event_date DESC, id DESC
+                """, (int(user_id), mat))
+            else:
+                cur.execute("""
+                    SELECT * FROM technician_events
+                    WHERE user_id = ?
+                    ORDER BY event_date DESC, id DESC
+                """, (int(user_id),))
+            return [dict(r) for r in cur.fetchall()]
+
+    def delete_technician_event(self, event_id: int) -> Tuple[bool, Optional[int]]:
+        """Deletes a single manual technician event safely without touching user or exam_attempts records."""
+        with self._get_conn() as conn:
+            cur = conn.cursor()
+            cur.execute("SELECT user_id FROM technician_events WHERE id = ?", (int(event_id),))
+            row = cur.fetchone()
+            if not row:
+                return False, None
+            uid = row["user_id"]
+            cur.execute("DELETE FROM technician_events WHERE id = ?", (int(event_id),))
+            conn.commit()
+            return (cur.rowcount or 0) > 0, uid
+
+    def delete_exam_attempt(self, attempt_id: int) -> Tuple[bool, Optional[int]]:
+        """Deletes a technician exam attempt record safely without deleting user accounts or exam definitions."""
+        with self._get_conn() as conn:
+            cur = conn.cursor()
+            cur.execute("SELECT user_id FROM exam_attempts WHERE id = ?", (int(attempt_id),))
+            row = cur.fetchone()
+            if not row:
+                return False, None
+            uid = row["user_id"]
+            try:
+                cur.execute("DELETE FROM exam_attempt_answers WHERE attempt_id = ?", (int(attempt_id),))
+            except Exception:
+                pass
+            try:
+                cur.execute("UPDATE level_change_log SET exam_attempt_id = NULL WHERE exam_attempt_id = ?", (int(attempt_id),))
+            except Exception:
+                pass
+            cur.execute("DELETE FROM exam_attempts WHERE id = ?", (int(attempt_id),))
+            conn.commit()
+            return (cur.rowcount or 0) > 0, uid
+
+    def delete_legacy_exam(self, user_id: int, legacy_idx: int) -> Tuple[bool, Optional[int]]:
+        """Deletes a legacy JSON exam entry from Technicians/{matricule}.json safely."""
+        with self._get_conn() as conn:
+            cur = conn.cursor()
+            cur.execute("SELECT id, matricule FROM users WHERE id = ?", (int(user_id),))
+            row = cur.fetchone()
+            if not row:
+                return False, None
+            mat = row["matricule"] or str(user_id)
+        safe_mat = str(mat).replace("/", "_").replace("\\", "_").strip()
+        p = os.path.join(self.data_dir, "Technicians", f"{safe_mat}.json")
+        if not os.path.exists(p):
+            return False, int(user_id)
+        try:
+            with open(p, "r", encoding="utf-8") as f:
+                j_data = json.load(f)
+            ex_list = j_data.get("exams", [])
+            if 0 <= int(legacy_idx) < len(ex_list):
+                ex_list.pop(int(legacy_idx))
+                j_data["exams"] = ex_list
+                with open(p, "w", encoding="utf-8") as f:
+                    json.dump(j_data, f, indent=2, ensure_ascii=False)
+                return True, int(user_id)
+        except Exception as e:
+            logger.warning(f"Failed deleting legacy exam index {legacy_idx} for user {user_id}: {e}")
+        return False, int(user_id)
+
+    # ── Zone & Resigned Technicians (Techniciens Démissionnés) ──────────────
+
+    @staticmethod
+    def _parse_date_safe(date_str: Optional[str]) -> Optional[datetime.date]:
+        raw = str(date_str or "").strip()[:10]
+        if not raw:
+            return None
+        try:
+            parts = [int(p) for p in raw.split("-")]
+            if len(parts) == 3:
+                return datetime.date(parts[0], parts[1], parts[2])
+        except Exception:
+            pass
+        return None
+
+    @staticmethod
+    def _format_date_fr(date_str: Optional[str]) -> str:
+        d = UserManager._parse_date_safe(date_str)
+        if d:
+            return d.strftime("%d/%m/%Y")
+        return str(date_str or "").strip() or "—"
+
+    def _resolve_user_zone(self, conn, user_row: Dict[str, Any]) -> str:
+        """
+        Resolves the technician's Zone from:
+        1. users.zone
+        2. hierarchy_groups.zone_name matched via org_assignments.group_name
+        3. org_assignments.group_name or team_name
+        Returns empty string if none set.
+        """
+        explicit = str(user_row.get("zone") or "").strip()
+        if explicit:
+            return explicit
+        uid = user_row.get("id")
+        if not uid:
+            return ""
+        try:
+            cur = conn.cursor()
+            cur.execute("""
+                SELECT group_name, team_name
+                FROM org_assignments
+                WHERE user_id = ?
+                LIMIT 1
+            """, (uid,))
+            oa = cur.fetchone()
+            if oa:
+                oa_d = dict(oa)
+                grp = str(oa_d.get("group_name") or "").strip()
+                team = str(oa_d.get("team_name") or "").strip()
+                if grp:
+                    try:
+                        cur.execute("""
+                            SELECT zone_name
+                            FROM hierarchy_groups
+                            WHERE LOWER(group_name) = LOWER(?)
+                            LIMIT 1
+                        """, (grp,))
+                        hg = cur.fetchone()
+                        if hg and str(hg["zone_name"] or "").strip():
+                            return str(hg["zone_name"]).strip()
+                    except Exception:
+                        pass
+                    return grp
+                if team:
+                    return team
+        except Exception:
+            pass
+        return ""
+
+    def get_available_zones(self) -> List[str]:
+        """Collects distinct Zone names from hierarchy tables, users, and org assignments."""
+        zones = []
+        seen = set()
+
+        def _add(val: Optional[str]):
+            s = str(val or "").strip()
+            if s and s.lower() not in seen:
+                seen.add(s.lower())
+                zones.append(s)
+
+        with self._get_conn() as conn:
+            cur = conn.cursor()
+            for sql in (
+                "SELECT DISTINCT name AS z FROM hierarchy_zones WHERE name IS NOT NULL AND name != ''",
+                "SELECT DISTINCT zone_name AS z FROM hierarchy_groups WHERE zone_name IS NOT NULL AND zone_name != ''",
+                "SELECT DISTINCT zone AS z FROM users WHERE zone IS NOT NULL AND zone != ''",
+                "SELECT DISTINCT group_name AS z FROM org_assignments WHERE group_name IS NOT NULL AND group_name != ''",
+            ):
+                try:
+                    cur.execute(sql)
+                    for r in cur.fetchall():
+                        _add(r["z"])
+                except Exception:
+                    pass
+        zones.sort(key=lambda x: x.lower())
+        return zones
+
+    def get_resigned_technicians(self, zone_filter: str = "", search: str = "") -> List[Dict[str, Any]]:
+        """
+        Returns all resigned technicians (employment_status = 'RESIGNED') with their
+        resolved Zone and auto-calculated Seniority (hire_date -> resignation_date).
+        """
+        from core.org_manager import calculate_seniority
+
+        zf = (zone_filter or "").strip().lower()
+        q = (search or "").strip().lower()
+        results: List[Dict[str, Any]] = []
+
+        with self._get_conn() as conn:
+            cur = conn.cursor()
+            cur.execute("""
+                SELECT id, name, matricule, username, role, shift, is_active,
+                       technician_level, photo, hire_date, phone, address,
+                       education_level, diploma, email, zone,
+                       COALESCE(employment_status, 'ACTIVE') AS employment_status,
+                       resignation_date, resignation_reason, updated_at
+                FROM users
+                WHERE UPPER(COALESCE(employment_status, 'ACTIVE')) = 'RESIGNED'
+                ORDER BY COALESCE(NULLIF(resignation_date, ''), '0000-00-00') DESC, name ASC
+            """)
+            rows = [dict(r) for r in cur.fetchall()]
+
+            for r in rows:
+                resolved_zone = self._resolve_user_zone(conn, r) or "Non assignée"
+                resign_raw = str(r.get("resignation_date") or "").strip()
+                as_of = self._parse_date_safe(resign_raw)
+                seniority = calculate_seniority(r.get("hire_date"), as_of_date=as_of)
+
+                item = dict(r)
+                item["zone"] = resolved_zone
+                item["technician_level"] = self.normalize_level(r.get("technician_level"))
+                item["resignation_date"] = resign_raw
+                item["formatted_resignation_date"] = self._format_date_fr(resign_raw)
+                item["resignation_reason"] = str(r.get("resignation_reason") or "").strip()
+                item["seniority"] = seniority
+                item["hire_date_formatted"] = seniority.get("formatted_hire_date", "-")
+
+                if zf and zf != "all" and resolved_zone.lower() != zf:
+                    continue
+                if q:
+                    haystack = " ".join([
+                        str(item.get("name") or ""),
+                        str(item.get("matricule") or ""),
+                        str(resolved_zone or ""),
+                        str(item.get("resignation_reason") or ""),
+                        str(item.get("shift") or ""),
+                    ]).lower()
+                    if q not in haystack:
+                        continue
+                results.append(item)
+
+        return results
+
+    def get_active_technicians_for_resignation(self) -> List[Dict[str, Any]]:
+        """Returns active technicians along with their resolved zone and hire_date for resignation UI."""
+        with self._get_conn() as conn:
+            cur = conn.cursor()
+            cur.execute("""
+                SELECT id, name, matricule, shift, technician_level, hire_date, zone
+                FROM users
+                WHERE role = 'TECHNICIAN'
+                  AND COALESCE(employment_status, 'ACTIVE') != 'RESIGNED'
+                ORDER BY name ASC
+            """)
+            items = []
+            for row in cur.fetchall():
+                d = dict(row)
+                d["zone"] = self._resolve_user_zone(conn, d)
+                items.append(d)
+            return items
+
+    def mark_technician_resigned(
+        self,
+        user_id: int,
+        resignation_date: str = "",
+        resignation_reason: str = "",
+        zone: str = ""
+    ) -> Tuple[bool, str]:
+        """
+        Marks an existing user/technician as démissionné (resigned):
+        - Preserves full historical profile, exams, events, and interventions
+        - Sets employment_status = 'RESIGNED' and is_active = 0 (blocks login)
+        - Stores resignation_date, resignation_reason, and zone
+        """
+        clean_date = (resignation_date or "").strip() or datetime.date.today().strftime("%Y-%m-%d")
+        clean_reason = (resignation_reason or "").strip()
+        clean_zone = (zone or "").strip()
+
+        with self._get_conn() as conn:
+            cur = conn.cursor()
+            cur.execute("SELECT * FROM users WHERE id = ?", (int(user_id),))
+            row = cur.fetchone()
+            if not row:
+                return False, "Technicien introuvable."
+            u = dict(row)
+            if str(u.get("role") or "").upper() == "OWNER":
+                return False, "Le compte Propriétaire ne peut pas être marqué comme démissionné."
+
+            final_zone = clean_zone or self._resolve_user_zone(conn, u)
+            cur.execute("""
+                UPDATE users
+                SET employment_status = 'RESIGNED',
+                    is_active = 0,
+                    resignation_date = ?,
+                    resignation_reason = ?,
+                    zone = ?,
+                    updated_at = CURRENT_TIMESTAMP
+                WHERE id = ?
+            """, (clean_date, clean_reason, final_zone, int(user_id)))
+
+            try:
+                cur.execute("""
+                    UPDATE org_assignments
+                    SET is_active = 0, updated_at = CURRENT_TIMESTAMP
+                    WHERE user_id = ?
+                """, (int(user_id),))
+            except Exception:
+                pass
+            conn.commit()
+        return True, f"'{u['name']}' a été enregistré dans la liste des techniciens démissionnés."
+
+    def reactivate_technician(self, user_id: int) -> Tuple[bool, str]:
+        """Restores a resigned technician back to ACTIVE status and re-enables account access."""
+        with self._get_conn() as conn:
+            cur = conn.cursor()
+            cur.execute("SELECT id, name FROM users WHERE id = ?", (int(user_id),))
+            row = cur.fetchone()
+            if not row:
+                return False, "Technicien introuvable."
+            name = row["name"]
+            cur.execute("""
+                UPDATE users
+                SET employment_status = 'ACTIVE',
+                    is_active = 1,
+                    resignation_date = '',
+                    resignation_reason = '',
+                    updated_at = CURRENT_TIMESTAMP
+                WHERE id = ?
+            """, (int(user_id),))
+            try:
+                cur.execute("""
+                    UPDATE org_assignments
+                    SET is_active = 1, updated_at = CURRENT_TIMESTAMP
+                    WHERE user_id = ?
+                """, (int(user_id),))
+            except Exception:
+                pass
+            conn.commit()
+        return True, f"'{name}' a été réactivé et retiré de la liste des démissionnés."
+
+    def create_resigned_technician(
+        self,
+        name: str,
+        matricule: str = "",
+        zone: str = "",
+        hire_date: str = "",
+        resignation_date: str = "",
+        resignation_reason: str = "",
+        shift: str = "A",
+        technician_level: str = "Level 0"
+    ) -> Tuple[bool, str, Optional[int]]:
+        """
+        Creates a historical resigned technician record directly (inactive account, cannot log in)
+        for departed technicians who didn't previously have a portal account.
+        """
+        clean_name = (name or "").strip()
+        clean_mat = (matricule or "").strip()
+        clean_zone = (zone or "").strip()
+        clean_hire = (hire_date or "").strip()
+        clean_resign = (resignation_date or "").strip() or datetime.date.today().strftime("%Y-%m-%d")
+        clean_reason = (resignation_reason or "").strip()
+        clean_shift = (shift or "A").strip().upper() or "A"
+        lvl = self.normalize_level(technician_level)
+
+        if not clean_name:
+            return False, "Le nom complet du technicien est obligatoire.", None
+
+        slug = "".join(c if c.isalnum() else "." for c in clean_name.lower()).strip(".") or "tech"
+        username = f"resigned.{slug}.{int(time.time())}"
+        locked_pwd_hash = generate_password_hash(f"RESIGNED-{int(time.time())}-{clean_name}")
+
+        with self._get_conn() as conn:
+            cur = conn.cursor()
+            cur.execute("PRAGMA table_info(users)")
+            cols = {row["name"].lower() for row in cur.fetchall()}
+
+            if clean_mat:
+                cur.execute("SELECT id, name FROM users WHERE LOWER(matricule) = LOWER(?)", (clean_mat,))
+                dup = cur.fetchone()
+                if dup:
+                    return False, f"Le matricule '{clean_mat}' existe déjà ({dup['name']}). Utilisez 'Marquer démissionnaire'.", None
+
+            parts = clean_name.split()
+            prenom = parts[0]
+            nom = " ".join(parts[1:]) if len(parts) > 1 else parts[0]
+
+            if "nom" in cols and "prenom" in cols:
+                cur.execute("""
+                    INSERT INTO users (
+                        nom, prenom, name, matricule, username, password_hash, role, shift,
+                        is_active, status, technician_level, hire_date, zone,
+                        employment_status, resignation_date, resignation_reason,
+                        created_at, updated_at
+                    ) VALUES (?, ?, ?, ?, ?, ?, 'TECHNICIAN', ?, 0, 'INACTIVE', ?, ?, ?, 'RESIGNED', ?, ?, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)
+                """, (
+                    nom, prenom, clean_name, clean_mat, username, locked_pwd_hash,
+                    clean_shift, lvl, clean_hire, clean_zone, clean_resign, clean_reason
+                ))
+            else:
+                cur.execute("""
+                    INSERT INTO users (
+                        name, matricule, username, password_hash, role, shift,
+                        is_active, technician_level, hire_date, zone,
+                        employment_status, resignation_date, resignation_reason,
+                        created_at, updated_at
+                    ) VALUES (?, ?, ?, ?, 'TECHNICIAN', ?, 0, ?, ?, ?, 'RESIGNED', ?, ?, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)
+                """, (
+                    clean_name, clean_mat, username, locked_pwd_hash,
+                    clean_shift, lvl, clean_hire, clean_zone, clean_resign, clean_reason
+                ))
+            new_id = cur.lastrowid
+            conn.commit()
+        return True, f"Technicien démissionné '{clean_name}' enregistré avec succès.", new_id

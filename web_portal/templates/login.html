@@ -876,6 +876,19 @@
             <h1 class="login-title">Bienvenue</h1>
             <p class="login-subtitle">Connectez-vous à votre espace de travail SEBN-TN</p>
 
+            <!-- Logout / Expiration Status Banners -->
+            {% if request.args.get('logged_out') %}
+            <div style="display:flex; align-items:center; gap:10px; padding:11px 14px; border-radius:10px; background:#ECFDF5; border:1px solid #A7F3D0; color:#065F46; font-size:12.5px; font-weight:600; margin-bottom:14px;" role="status">
+                <i class="fa-solid fa-circle-check" style="color:#059669; font-size:15px;"></i>
+                <span>Vous avez été déconnecté en toute sécurité. Veuillez saisir vos identifiants pour vous reconnecter.</span>
+            </div>
+            {% elif request.args.get('expired') %}
+            <div style="display:flex; align-items:center; gap:10px; padding:11px 14px; border-radius:10px; background:#FFFBEB; border:1px solid #FDE68A; color:#92400E; font-size:12.5px; font-weight:600; margin-bottom:14px;" role="status">
+                <i class="fa-solid fa-clock" style="color:#D97706; font-size:15px;"></i>
+                <span>Votre session a expiré ou le navigateur a été fermé. Veuillez vous reconnecter.</span>
+            </div>
+            {% endif %}
+
             <!-- Flash Error Banner -->
             {% with messages = get_flashed_messages(with_categories=true) %}
                 {% if messages %}
@@ -959,7 +972,7 @@
 
         <div class="login-footer">
             <div class="dev-credit">
-                Développé par <a href="#">Mohamed Aissaoui</a>
+                Développé par <a href="#">Mohamed Issaoui</a>
             </div>
         </div>
     </div>
@@ -967,6 +980,12 @@
 </div>
 
 <script>
+try {
+    sessionStorage.clear();
+    localStorage.removeItem('sebn_active_tabs');
+    localStorage.removeItem('sebn_blank_grace');
+} catch (err) {}
+
 function togglePwd() {
     const pw = document.getElementById('password');
     const ic = document.getElementById('eyeIcon');
@@ -980,7 +999,10 @@ function togglePwd() {
 }
 
 function onSubmit(e) {
-    sessionStorage.setItem('sebn_auth_tab', '1');
+    try {
+        sessionStorage.setItem('sebn_auth_tab', '1');
+        localStorage.removeItem('sebn_logged_out_at');
+    } catch (err) {}
     const btn    = document.getElementById('loginBtn');
     const label  = document.getElementById('btnLabel');
     const spinner = document.getElementById('spinner');

@@ -135,12 +135,15 @@ class DataEngine:
                     col_name = None
                     col_group = None
                     col_carte = None
+                    col_sap = None
 
                     for c_i, h_val in enumerate(hdr_row):
                         h_up = h_val.upper()
-                        if any(k in h_up for k in ['SEMAINE', 'ID MACHINE', 'MACHINE', 'EQUIPMENT', 'EQUIPEMENT']):
+                        if any(k in h_up for k in ['SAP', 'CODE SAP', 'SAP TN', 'N° SAP', 'CODE ASP']):
+                            col_sap = c_i
+                        elif any(k in h_up for k in ['SEMAINE', 'ID MACHINE', 'MACHINE', 'EQUIPMENT', 'EQUIPEMENT']):
                             col_machine = c_i
-                        elif h_up in ['N°', 'NO', 'DESIGNATION', 'NOM MACHINE']:
+                        elif h_up in ['N°', 'NO', 'DESIGNATION', 'DÉSIGNATION', 'NOM MACHINE']:
                             col_name = c_i
                         elif any(k in h_up for k in ['ZONE', 'GROUPE', 'GROUP']):
                             col_group = c_i
@@ -183,6 +186,10 @@ class DataEngine:
                         carte_val = str(row[col_carte]).strip() if col_carte is not None and col_carte < len(row) and pd.notna(row[col_carte]) else ""
                         carte = carte_val if carte_val and carte_val.lower() != 'nan' else ""
 
+                        sap_val = str(row[col_sap]).strip() if col_sap is not None and col_sap < len(row) and pd.notna(row[col_sap]) else ""
+                        if sap_val.lower() in ('nan', 'none'):
+                            sap_val = ""
+
                         # Extract tasks from week columns
                         start_c = int(week_start_col)
                         limit_c = min(start_c + 54, int(len(row)))
@@ -205,6 +212,7 @@ class DataEngine:
                                     "Sheet": group_name,
                                     "Carte": carte,
                                     "Matricule": carte,
+                                    "SAP": sap_val,
                                     "Week": f"S{week_num}",
                                     "Month": month_name,
                                     "Type": task_type,
@@ -315,7 +323,7 @@ class DataEngine:
             return ok
         return False
 
-    def get_stats(self):
+    def get_stats(self, allowed_groups=None, allowed_equipments=None):
         if self.current_df is None or self.current_df.empty:
             return {
                 "total": 0, "done": 0, "pending": 0, "rate": 0,
@@ -328,6 +336,14 @@ class DataEngine:
             }
         
         df = self.current_df
+        if allowed_groups:
+            grp_set = {str(g).strip().lower() for g in allowed_groups if str(g).strip()}
+            df = df[df['Sheet'].astype(str).str.strip().str.lower().isin(grp_set) |
+                    df['Group'].astype(str).str.strip().str.lower().isin(grp_set)]
+        if allowed_equipments:
+            eq_set = {str(e).strip().lower() for e in allowed_equipments if str(e).strip()}
+            df = df[df['Equipment'].astype(str).str.strip().str.lower().isin(eq_set)]
+
         total = len(df)
         
         done_mask = df['Status'].astype(str).str.upper().str.strip() == 'COMPLÉTÉ'
@@ -419,7 +435,8 @@ class DataEngine:
             "recent_tasks": recent_tasks
         }
 
-    def get_filtered_pma_analytics(self, month=None, week=None, sheet=None, machine=None, status=None, task_type=None) -> dict:
+    def get_filtered_pma_analytics(self, month=None, week=None, sheet=None, machine=None, status=None, task_type=None,
+                                   allowed_groups=None, allowed_equipments=None) -> dict:
         """Fetch comprehensive filtered metrics, charts, and records for PMA analytics."""
         if self.current_df is None or self.current_df.empty:
             return {
@@ -462,6 +479,15 @@ class DataEngine:
 
         raw_types = [str(t).strip() for t in df['Type'].dropna().unique() if str(t).strip()]
         available_types = sorted(list(set(raw_types)))
+
+        # Apply hierarchical asset filters
+        if allowed_groups:
+            grp_set = {str(g).strip().lower() for g in allowed_groups if str(g).strip()}
+            df = df[(df['Sheet'].astype(str).str.strip().str.lower().isin(grp_set)) |
+                    (df['Group'].astype(str).str.strip().str.lower().isin(grp_set))]
+        if allowed_equipments:
+            eq_set = {str(e).strip().lower() for e in allowed_equipments if str(e).strip()}
+            df = df[df['Equipment'].astype(str).str.strip().str.lower().isin(eq_set)]
 
         # Apply filters
         if month and str(month).strip() not in ('All', '', 'Tous'):
@@ -570,6 +596,8 @@ class DataEngine:
                 "equipment": str(r.get('Equipment', '')),
                 "machine_name": str(r.get('Machine_Name', '')),
                 "zone": str(r.get('Zone', r.get('Group', ''))),
+                "sheet": str(r.get('Sheet', r.get('Group', ''))),
+                "raw_index": str(r.get('Raw_Index', '')),
                 "carte": str(r.get('Carte', '')),
                 "type": str(r.get('Type', '')),
                 "week": str(r.get('Week', '')),
@@ -616,9 +644,12 @@ class DataEngine:
             ext = os.path.splitext(target_file)[1].lower()
             use_vba = ext in ['.xlsm', '.xltm']
             wb = openpyxl.load_workbook(target_file, keep_vba=use_vba)
-            if sheet_name in wb.sheetnames:
-                ws = wb[sheet_name]
-                row, col = raw_idx[0] + 1, raw_idx[1] + 1
+            matched_sheet = sheet_name if sheet_name in wb.sheetnames else next(
+                (s for s in wb.sheetnames if s.strip().lower() == str(sheet_name).strip().lower()), None
+            )
+            if matched_sheet:
+                ws = wb[matched_sheet]
+                row, col = int(raw_idx[0]) + 1, int(raw_idx[1]) + 1
                 # Restore original marker (H for Weekly, M for Monthly)
                 if task_type == "Weekly":
                     val = "H"
@@ -629,6 +660,36 @@ class DataEngine:
                 return True
         except Exception as e:
             print(f"Excel reset error: {e}")
+        return False
+
+    def delete_planned_task_cell(self, sheet_name, raw_idx, file_path=None):
+        """Clears a planned task cell in the Excel schedule (Admin only)."""
+        if isinstance(raw_idx, str):
+            import ast
+            try:
+                raw_idx = ast.literal_eval(raw_idx)
+            except Exception:
+                return False
+        if not isinstance(raw_idx, (tuple, list)) or len(raw_idx) != 2:
+            return False
+        target_file = file_path or self.get_source_file_for_task(sheet_name, raw_idx)
+        if not target_file or not os.path.exists(target_file):
+            return False
+        try:
+            ext = os.path.splitext(target_file)[1].lower()
+            use_vba = ext in ['.xlsm', '.xltm']
+            wb = openpyxl.load_workbook(target_file, keep_vba=use_vba)
+            matched_sheet = sheet_name if sheet_name in wb.sheetnames else next(
+                (s for s in wb.sheetnames if s.strip().lower() == str(sheet_name).strip().lower()), None
+            )
+            if matched_sheet:
+                ws = wb[matched_sheet]
+                row, col = int(raw_idx[0]) + 1, int(raw_idx[1]) + 1
+                ws.cell(row=row, column=col).value = None
+                wb.save(target_file)
+                return True
+        except Exception as e:
+            print(f"Excel delete task cell error: {e}")
         return False
 
     def _identify_machine(self, row, week_start_col):

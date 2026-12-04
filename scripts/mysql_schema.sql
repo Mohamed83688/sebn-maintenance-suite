@@ -21,6 +21,11 @@ CREATE TABLE IF NOT EXISTS `users` (
     `last_login` DATETIME NULL,
     `technician_level` VARCHAR(100) NULL,
     `photo` VARCHAR(255) NULL,
+    `email` VARCHAR(255) DEFAULT '',
+    `zone` VARCHAR(150) DEFAULT '',
+    `employment_status` VARCHAR(30) DEFAULT 'ACTIVE',
+    `resignation_date` VARCHAR(20) DEFAULT '',
+    `resignation_reason` TEXT NULL,
     INDEX `idx_users_username` (`username`),
     INDEX `idx_users_matricule` (`matricule`),
     INDEX `idx_users_role` (`role`)
@@ -32,6 +37,9 @@ CREATE TABLE IF NOT EXISTS `machines` (
     `group_name` VARCHAR(100) NOT NULL DEFAULT '',
     `machine_id` VARCHAR(100) NOT NULL UNIQUE,
     `machine_name` VARCHAR(255) NOT NULL DEFAULT '',
+    `project_name` VARCHAR(150) DEFAULT '',
+    `machine_type` VARCHAR(100) DEFAULT '',
+    `sap_code` VARCHAR(100) DEFAULT '',
     `created_at` DATETIME DEFAULT CURRENT_TIMESTAMP,
     INDEX `idx_machines_id` (`machine_id`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
@@ -78,10 +86,13 @@ CREATE TABLE IF NOT EXISTS `machine_plans` (
     INDEX `idx_mp_machine` (`machine_id`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
--- 5. ASP CODES
+-- 5. SAP CODES (table asp_codes kept for schema backward compatibility)
 CREATE TABLE IF NOT EXISTS `asp_codes` (
     `code` VARCHAR(100) PRIMARY KEY,
+    `reference` VARCHAR(150) DEFAULT '',
     `description` TEXT NOT NULL,
+    `machine_id` VARCHAR(100) DEFAULT '',
+    `source_file` VARCHAR(255) DEFAULT '',
     `created_at` DATETIME DEFAULT CURRENT_TIMESTAMP
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
@@ -347,6 +358,111 @@ CREATE TABLE IF NOT EXISTS `checklist_executions` (
     `filled_excel_path` VARCHAR(500) NULL,
     INDEX `idx_ce_version` (`version_id`),
     CONSTRAINT `fk_ce_version` FOREIGN KEY (`version_id`) REFERENCES `checklist_versions`(`id`) ON DELETE SET NULL
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- 27. HIERARCHY ZONES (PROJECTS)
+CREATE TABLE IF NOT EXISTS `hierarchy_zones` (
+    `id` INT AUTO_INCREMENT PRIMARY KEY,
+    `name` VARCHAR(150) NOT NULL UNIQUE,
+    `created_at` VARCHAR(50) NULL
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- 28. HIERARCHY TYPES BY ZONE
+CREATE TABLE IF NOT EXISTS `hierarchy_types` (
+    `id` INT AUTO_INCREMENT PRIMARY KEY,
+    `zone_name` VARCHAR(150) NOT NULL,
+    `type_name` VARCHAR(100) NOT NULL,
+    `created_at` VARCHAR(50) NULL,
+    UNIQUE KEY `uq_hz_type` (`zone_name`, `type_name`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- 29. HIERARCHY GROUP MAPPINGS (ZONE > TYPE > GROUP)
+CREATE TABLE IF NOT EXISTS `hierarchy_groups` (
+    `id` INT AUTO_INCREMENT PRIMARY KEY,
+    `zone_name` VARCHAR(150) NOT NULL,
+    `machine_type` VARCHAR(100) NOT NULL,
+    `group_name` VARCHAR(150) NOT NULL UNIQUE,
+    `updated_at` VARCHAR(50) NULL
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- 30. WEB NOTIFICATIONS (BROADCAST TO ALL USERS)
+CREATE TABLE IF NOT EXISTS `web_notifications` (
+    `id` INT AUTO_INCREMENT PRIMARY KEY,
+    `notif_type` VARCHAR(50) NOT NULL DEFAULT 'ANOMALY',
+    `title` VARCHAR(255) NOT NULL,
+    `message` TEXT NOT NULL,
+    `severity` VARCHAR(30) NOT NULL DEFAULT 'CRITICAL',
+    `machine_id` VARCHAR(100) DEFAULT '',
+    `group_name` VARCHAR(150) DEFAULT '',
+    `intervention_code` VARCHAR(100) DEFAULT '',
+    `link_url` VARCHAR(255) DEFAULT '',
+    `target_user_id` INT NULL,
+    `target_role` VARCHAR(30) DEFAULT '',
+    `dedup_key` VARCHAR(150) DEFAULT '',
+    `created_by` VARCHAR(150) DEFAULT '',
+    `created_at` VARCHAR(50) NOT NULL,
+    INDEX `idx_wn_dedup` (`dedup_key`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- 31. PER-USER NOTIFICATION READ TRACKING
+CREATE TABLE IF NOT EXISTS `web_notification_reads` (
+    `id` INT AUTO_INCREMENT PRIMARY KEY,
+    `notification_id` INT NOT NULL,
+    `user_key` VARCHAR(150) NOT NULL,
+    `read_at` VARCHAR(50) NULL,
+    UNIQUE KEY `uq_notif_user` (`notification_id`, `user_key`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- 32. REVOKED SESSION TOKENS (STRICT LOGOUT & BACK-BUTTON PROTECTION)
+CREATE TABLE IF NOT EXISTS `revoked_sessions` (
+    `id` INT AUTO_INCREMENT PRIMARY KEY,
+    `token` VARCHAR(128) NOT NULL UNIQUE,
+    `revoked_at` VARCHAR(50) NOT NULL
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- 33. TECHNICIAN EVENTS (Soft Skills, Certificats, Formations, Validations)
+CREATE TABLE IF NOT EXISTS `technician_events` (
+    `id` INT AUTO_INCREMENT PRIMARY KEY,
+    `user_id` INT NOT NULL,
+    `matricule` VARCHAR(100) NOT NULL DEFAULT '',
+    `event_category` VARCHAR(50) NOT NULL DEFAULT 'FORMATION',
+    `title` VARCHAR(255) NOT NULL,
+    `level_or_grade` VARCHAR(100) DEFAULT '',
+    `issuer` VARCHAR(255) DEFAULT '',
+    `event_date` VARCHAR(50) NOT NULL,
+    `notes` TEXT NULL,
+    `created_by` VARCHAR(150) DEFAULT '',
+    `created_at` DATETIME DEFAULT CURRENT_TIMESTAMP,
+    INDEX `idx_te_user` (`user_id`),
+    INDEX `idx_te_mat` (`matricule`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- 34. EXAM POLICY SETTINGS (THRESHOLDS & LEVEL TRANSITION DELAYS)
+CREATE TABLE IF NOT EXISTS `exam_policy_settings` (
+    `setting_key` VARCHAR(100) PRIMARY KEY,
+    `setting_value` VARCHAR(255) NOT NULL,
+    `updated_at` DATETIME DEFAULT CURRENT_TIMESTAMP
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- 35. EXAM FOLLOWUPS (RETAKE DATES & REQUIRED TRAINING)
+CREATE TABLE IF NOT EXISTS `exam_followups` (
+    `id` INT AUTO_INCREMENT PRIMARY KEY,
+    `attempt_id` INT NOT NULL UNIQUE,
+    `exam_id` INT NOT NULL,
+    `user_id` INT NOT NULL,
+    `percentage` DOUBLE NOT NULL DEFAULT 0,
+    `rate_outcome` VARCHAR(50) NOT NULL,
+    `status` VARCHAR(40) NOT NULL DEFAULT 'PENDING',
+    `retake_date` VARCHAR(30) DEFAULT '',
+    `training_title` VARCHAR(255) DEFAULT '',
+    `training_date` VARCHAR(30) DEFAULT '',
+    `admin_notes` TEXT NULL,
+    `decided_by` VARCHAR(150) DEFAULT '',
+    `decided_at` DATETIME NULL,
+    `created_at` DATETIME DEFAULT CURRENT_TIMESTAMP,
+    `updated_at` DATETIME DEFAULT CURRENT_TIMESTAMP,
+    INDEX `idx_ef_user` (`user_id`),
+    INDEX `idx_ef_status` (`status`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 SET FOREIGN_KEY_CHECKS = 1;

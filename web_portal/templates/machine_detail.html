@@ -99,11 +99,20 @@
                             {{ i.status }}
                         </span>
                     </td>
-                    <td style="text-align:right;">
-                        <a href="{{ url_for('intervention_detail', code=i.code) }}"
-                           class="btn btn-secondary btn-xs">
-                            <i class="fa-solid fa-arrow-up-right-from-square"></i> Voir
-                        </a>
+                    <td style="text-align:right; white-space:nowrap;">
+                        <div style="display:inline-flex; gap:5px; align-items:center;">
+                            <a href="{{ url_for('intervention_detail', code=i.code) }}"
+                               class="btn btn-secondary btn-xs">
+                                <i class="fa-solid fa-arrow-up-right-from-square"></i> Voir
+                            </a>
+                            {% if is_admin %}
+                            <button type="button" class="btn btn-danger btn-xs"
+                                    title="Supprimer cette intervention"
+                                    onclick="openMachineDelInt('{{ i.code|e }}', '{{ ((i.fault_description or '')[:70])|replace('\n',' ')|e }}')">
+                                <i class="fa-solid fa-trash"></i>
+                            </button>
+                            {% endif %}
+                        </div>
                     </td>
                 </tr>
                 {% endfor %}
@@ -118,4 +127,31 @@
     </div>
     {% endif %}
 </div>
+
+{% if is_admin %}
+<div class="modal-overlay" id="machine-del-int-modal">
+    <div class="modal-box" style="max-width:440px;">
+        <div class="modal-close" onclick="document.getElementById('machine-del-int-modal').classList.remove('open')"><i class="fa-solid fa-xmark"></i></div>
+        <h3 style="font-size:16px; font-weight:800; margin:0 0 8px;">Supprimer l'intervention ?</h3>
+        <div style="background:#F8FAFC; border:1px solid var(--border); border-radius:8px; padding:10px 12px; margin-bottom:14px; font-size:12.5px;">
+            <div><strong>Code :</strong> <span id="md-del-code" style="font-family:monospace; color:var(--primary);"></span></div>
+            <div style="margin-top:4px;"><strong>Machine :</strong> {{ machine.machine_id }}</div>
+            <div style="margin-top:4px;"><strong>Panne :</strong> <span id="md-del-desc" style="color:var(--text-sec);"></span></div>
+        </div>
+        <form id="machine-del-int-form" method="POST" action="" style="display:flex; gap:10px; justify-content:flex-end;">
+            <input type="hidden" name="next" value="{{ request.path }}">
+            <button type="button" class="btn btn-secondary" onclick="document.getElementById('machine-del-int-modal').classList.remove('open')">Annuler</button>
+            <button type="submit" class="btn btn-danger"><i class="fa-solid fa-trash"></i> Supprimer</button>
+        </form>
+    </div>
+</div>
+<script>
+function openMachineDelInt(code, desc) {
+    document.getElementById('md-del-code').textContent = code;
+    document.getElementById('md-del-desc').textContent = desc || '—';
+    document.getElementById('machine-del-int-form').action = '/interventions/' + encodeURIComponent(code) + '/delete';
+    document.getElementById('machine-del-int-modal').classList.add('open');
+}
+</script>
+{% endif %}
 {% endblock %}

@@ -5,6 +5,7 @@ import re
 import json
 import uuid
 import logging
+import calendar
 try:
     from docx import Document
 except ImportError:
@@ -168,8 +169,42 @@ class ExamManager:
                 )
             """)
 
+            # 8. Exam Policy Settings (thresholds & level delays in months)
+            cur.execute("""
+                CREATE TABLE IF NOT EXISTS exam_policy_settings (
+                    setting_key TEXT PRIMARY KEY,
+                    setting_value TEXT NOT NULL,
+                    updated_at DATETIME DEFAULT CURRENT_TIMESTAMP
+                )
+            """)
+
+            # 9. Exam Followups (retake scheduling & required training)
+            cur.execute("""
+                CREATE TABLE IF NOT EXISTS exam_followups (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    attempt_id INTEGER NOT NULL UNIQUE,
+                    exam_id INTEGER NOT NULL,
+                    user_id INTEGER NOT NULL,
+                    percentage REAL NOT NULL DEFAULT 0,
+                    rate_outcome TEXT NOT NULL,
+                    status TEXT NOT NULL DEFAULT 'PENDING',
+                    retake_date TEXT DEFAULT '',
+                    training_title TEXT DEFAULT '',
+                    training_date TEXT DEFAULT '',
+                    admin_notes TEXT DEFAULT '',
+                    decided_by TEXT DEFAULT '',
+                    decided_at DATETIME,
+                    created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+                    updated_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+                    FOREIGN KEY(attempt_id) REFERENCES exam_attempts(id) ON DELETE CASCADE,
+                    FOREIGN KEY(exam_id) REFERENCES exams(id) ON DELETE CASCADE,
+                    FOREIGN KEY(user_id) REFERENCES users(id) ON DELETE CASCADE
+                )
+            """)
+
             conn.commit()
             self._migrate_db(conn)
+            self._ensure_default_policy(conn)
 
     def _migrate_db(self, conn):
         """Applies incremental schema migrations for existing databases."""
@@ -226,6 +261,16 @@ class ExamManager:
             cur.execute("ALTER TABLE exam_attempt_answers ADD COLUMN answer_text TEXT")
             conn.commit()
             logger.info("[DB] Migration: added answer_text column.")
+
+        # Migration 5b: rate_outcome column on exam_attempts
+        cur.execute("PRAGMA table_info(exam_attempts)")
+        cols_att = {r['name'] for r in cur.fetchall()}
+        if 'rate_outcome' not in cols_att:
+            try:
+                cur.execute("ALTER TABLE exam_attempts ADD COLUMN rate_outcome TEXT DEFAULT 'PASSED'")
+                conn.commit()
+            except Exception:
+                pass
 
         # Migration 6: Repair and ensure all image_labeling / CS WIN Q6 questions have boxes_json and available_labels set
         try:
@@ -933,8 +978,112 @@ class ExamManager:
             cur.execute("SELECT question_id, answer_text FROM exam_attempt_answers WHERE attempt_id = ? AND answer_text IS NOT NULL", (attempt_id,))
             return {r['question_id']: r['answer_text'] for r in cur.fetchall()}
 
+    def _ensure_default_policy(self, conn):
+        """Seeds default exam scoring intervals & level-delay rules if absent."""
+        cur = conn.cursor()
+        for k, v in self.DEFAULT_EXAM_POLICY.items():
+            cur.execute(
+                """
+                INSERT INTO exam_policy_settings (setting_key, setting_value)
+                VALUES (?, ?)
+                ON CONFLICT(setting_key) DO NOTHING
+                """,
+                (k, str(v)),
+            )
+        conn.commit()
+
+    DEFAULT_EXAM_POLICY = {
+        "pass_threshold_pct": 80,
+        "retake_min_pct": 70,
+        "delay_0_to_1_months": 6,
+        "delay_1_to_2_months": 6,
+        "delay_2_to_3_months": 6,
+        "delay_3_to_4_months": 12,
+        "delay_4_to_5_months": 24,
+    }
+
+    def _read_policy_from_cur(self, cur) -> dict:
+        policy = dict(self.DEFAULT_EXAM_POLICY)
+        try:
+            cur.execute("SELECT setting_key, setting_value FROM exam_policy_settings")
+            for r in cur.fetchall():
+                k = r["setting_key"]
+                if k in policy:
+                    try:
+                        policy[k] = int(float(r["setting_value"]))
+                    except Exception:
+                        pass
+        except Exception:
+            pass
+        return policy
+
+    def get_exam_policy(self) -> dict:
+        with self._get_conn() as conn:
+            return self._read_policy_from_cur(conn.cursor())
+
+    def save_exam_policy(self, updates: dict, sync_exams_passing_score: bool = True) -> tuple:
+        """
+        Saves configurable score thresholds and level-transition delays (months).
+        Validates 0 <= retake_min_pct <= pass_threshold_pct <= 100 and delays >= 0.
+        """
+        current = self.get_exam_policy()
+        cleaned = dict(current)
+        for k in self.DEFAULT_EXAM_POLICY:
+            if k in updates and updates[k] not in (None, ""):
+                try:
+                    cleaned[k] = int(float(updates[k]))
+                except Exception:
+                    return False, f"Valeur numérique invalide pour '{k}'."
+
+        if not (0 <= cleaned["retake_min_pct"] <= cleaned["pass_threshold_pct"] <= 100):
+            return False, (
+                "Les pourcentages doivent respecter : "
+                "0 <= Seuil Formation (<70%) <= Seuil Réussite (80%) <= 100."
+            )
+        for dk in (
+            "delay_0_to_1_months",
+            "delay_1_to_2_months",
+            "delay_2_to_3_months",
+            "delay_3_to_4_months",
+            "delay_4_to_5_months",
+        ):
+            if cleaned[dk] < 0 or cleaned[dk] > 120:
+                return False, f"Le délai ({dk}) doit être compris entre 0 et 120 mois."
+
+        with self._get_conn() as conn:
+            cur = conn.cursor()
+            for k, v in cleaned.items():
+                cur.execute(
+                    """
+                    INSERT INTO exam_policy_settings (setting_key, setting_value, updated_at)
+                    VALUES (?, ?, CURRENT_TIMESTAMP)
+                    ON CONFLICT(setting_key) DO UPDATE SET
+                        setting_value = excluded.setting_value,
+                        updated_at = CURRENT_TIMESTAMP
+                    """,
+                    (k, str(v)),
+                )
+            if sync_exams_passing_score:
+                cur.execute("UPDATE exams SET passing_score = ?, updated_at = CURRENT_TIMESTAMP", (cleaned["pass_threshold_pct"],))
+            conn.commit()
+        return True, "Paramètres d'évaluation et délais enregistrés avec succès."
+
     # Sequential level order — used for progression enforcement
-    LEVEL_ORDER = ['Level 0', 'Level 1', 'Level 2', 'Level 3', 'Level 4']
+    LEVEL_ORDER = ['Level 0', 'Level 1', 'Level 2', 'Level 3', 'Level 4', 'Level 5']
+
+    LEVEL_DESCRIPTIONS = {
+        'Level 0': 'Niveau Initial (Non qualifié)',
+        'Level 1': 'Débutant',
+        'Level 2': 'Intermédiaire',
+        'Level 3': 'Compétent',
+        'Level 4': 'Expert',
+        'Level 5': 'Formateur',
+        'LEVEL 0%':   'Niveau Initial (Non qualifié)',
+        'LEVEL 25%':  'Débutant',
+        'LEVEL 50%':  'Intermédiaire',
+        'LEVEL 75%':  'Compétent',
+        'LEVEL 100%': 'Expert',
+    }
 
     @classmethod
     def normalize_level(cls, lvl: str) -> str:
@@ -942,17 +1091,32 @@ class ExamManager:
             return 'Level 0'
         s = str(lvl).strip()
         su = s.upper()
-        if '100' in su or su == 'LEVEL 4' or su == 'LEVEL4' or 'EXPERT' in su or su == '4':
+        # Legacy percentage tokens first so 'LEVEL 25%' / 'LEVEL 50%' never collide with 'LEVEL 2' / 'LEVEL 5'
+        if '100' in su:
             return 'Level 4'
-        if '75' in su or su == 'LEVEL 3' or su == 'LEVEL3' or su == '3':
+        if '75' in su:
             return 'Level 3'
-        if '50' in su or su == 'LEVEL 2' or su == 'LEVEL2' or su == '2':
+        if '50' in su:
             return 'Level 2'
-        if '25' in su or su == 'LEVEL 1' or su == 'LEVEL1' or su == '1':
+        if '25' in su:
             return 'Level 1'
-        if '0' in su or 'BASE' in su or 'DÉBUTANT' in su or 'DEBUTANT' in su:
+        if '0%' in su:
             return 'Level 0'
-        # If already Title-cased "Level X"
+        m = re.search(r'\bLEVEL\s*([0-5])\b', su)
+        if m:
+            return f"Level {m.group(1)}"
+        if 'FORMATEUR' in su or su == '5':
+            return 'Level 5'
+        if 'EXPERT' in su or su == '4':
+            return 'Level 4'
+        if 'COMPETENT' in su or 'COMPÉTENT' in su or su == '3':
+            return 'Level 3'
+        if 'INTERMEDIAIRE' in su or 'INTERMÉDIAIRE' in su or su == '2':
+            return 'Level 2'
+        if 'DEBUTANT' in su or 'DÉBUTANT' in su or su == '1':
+            return 'Level 1'
+        if su == '0' or 'INITIAL' in su or 'NON QUALIFI' in su or 'BASE' in su:
+            return 'Level 0'
         for l in cls.LEVEL_ORDER:
             if l.lower() == s.lower():
                 return l
@@ -1084,7 +1248,20 @@ class ExamManager:
                         incorrect_count += 1
 
             pct = (correct_count / len(gradable_q_ids)) * 100 if gradable_q_ids else 0.0
-            status = 'passed' if pct >= passing_score_pct else 'failed'
+            pct_round = round(pct, 1)
+            policy = self._read_policy_from_cur(cur)
+            pass_threshold = policy.get("pass_threshold_pct", 80)
+            retake_min = policy.get("retake_min_pct", 70)
+
+            if pct_round >= pass_threshold:
+                status = 'passed'
+                rate_outcome = 'PASSED'
+            elif pct_round >= retake_min:
+                status = 'failed'
+                rate_outcome = 'RETAKE_REQUIRED'
+            else:
+                status = 'failed'
+                rate_outcome = 'TRAINING_REQUIRED'
 
             cur.execute("""
                 UPDATE exam_attempts 
@@ -1094,9 +1271,34 @@ class ExamManager:
                     correct_answers = ?, 
                     incorrect_answers = ?, 
                     unanswered = ?, 
-                    status = ?
+                    status = ?,
+                    rate_outcome = ?
                 WHERE id = ?
-            """, (correct_count, round(pct, 1), correct_count, incorrect_count, unanswered_count, status, attempt_id))
+            """, (correct_count, pct_round, correct_count, incorrect_count, unanswered_count, status, rate_outcome, attempt_id))
+
+            # Record or resolve exam followups (retake date vs required formation)
+            if status == 'failed':
+                cur.execute(
+                    """
+                    INSERT INTO exam_followups (attempt_id, exam_id, user_id, percentage, rate_outcome, status)
+                    VALUES (?, ?, ?, ?, ?, 'PENDING')
+                    ON CONFLICT(attempt_id) DO UPDATE SET
+                        percentage = excluded.percentage,
+                        rate_outcome = excluded.rate_outcome,
+                        status = 'PENDING',
+                        updated_at = CURRENT_TIMESTAMP
+                    """,
+                    (attempt_id, exam_id, user_id, pct_round, rate_outcome),
+                )
+            else:
+                cur.execute(
+                    """
+                    UPDATE exam_followups
+                    SET status = 'COMPLETED', updated_at = CURRENT_TIMESTAMP
+                    WHERE user_id = ? AND exam_id = ? AND status != 'COMPLETED'
+                    """,
+                    (user_id, exam_id),
+                )
             
             # ── SERVER-SIDE LEVEL ADVANCEMENT ────────────────────────────────
             # Get technician's current level
@@ -1223,18 +1425,7 @@ class ExamManager:
             else:
                 current_idx = lo.index(current_level)
 
-            level_descriptions = {
-                'Level 0': 'Niveau Initial (Débutant)',
-                'Level 1': 'CSwin Basic Knowledge',
-                'Level 2': 'CSwin Creation Hardware',
-                'Level 3': 'CSwin & Brainware & Vacuum',
-                'Level 4': 'CSwin & Brainware & Vacuum',
-                'LEVEL 0%':   'Niveau Initial (Débutant)',
-                'LEVEL 25%':  'CSwin Basic Knowledge',
-                'LEVEL 50%':  'CSwin Creation Hardware',
-                'LEVEL 75%':  'CSwin & Brainware & Vacuum',
-                'LEVEL 100%': 'CSwin & Brainware & Vacuum',
-            }
+            level_descriptions = self.LEVEL_DESCRIPTIONS
 
             levels = []
             for idx, lvl in enumerate(lo):
@@ -1393,31 +1584,22 @@ class ExamManager:
         with self._get_conn() as conn:
             cur = conn.cursor()
             cur.execute("""
-                SELECT id, name, matricule, shift, technician_level, photo
-                FROM users WHERE role = 'TECHNICIAN'
+                SELECT id, name, matricule, shift, technician_level, photo, zone
+                FROM users
+                WHERE role = 'TECHNICIAN'
+                  AND COALESCE(employment_status, 'ACTIVE') != 'RESIGNED'
                 ORDER BY name ASC
             """)
             techs = [dict(r) for r in cur.fetchall()]
 
-        level_descriptions = {
-            'Level 0': 'Niveau Initial (Débutant)',
-            'Level 1': 'CSwin Basic Knowledge',
-            'Level 2': 'CSwin Creation Hardware',
-            'Level 3': 'CSwin & Brainware & Vacuum',
-            'Level 4': 'CSwin & Brainware & Vacuum',
-            'LEVEL 0%':   'Niveau Initial (Débutant)',
-            'LEVEL 25%':  'CSwin Basic Knowledge',
-            'LEVEL 50%':  'CSwin Creation Hardware',
-            'LEVEL 75%':  'CSwin & Brainware & Vacuum',
-            'LEVEL 100%': 'CSwin & Brainware & Vacuum',
-        }
+        level_descriptions = self.LEVEL_DESCRIPTIONS
         for t in techs:
             lvl = self.normalize_level(t.get('technician_level'))
             t['technician_level'] = lvl
             t['level_description'] = level_descriptions.get(lvl, '')
             lo = self.LEVEL_ORDER
             t['level_idx'] = lo.index(lvl) if lvl in lo else 0
-            t['level_pct'] = t['level_idx'] * 25
+            t['level_pct'] = t['level_idx'] * 20
         return techs
 
     # ── Multi-Image Helpers ────────────────────────────────────────────────────
@@ -1582,19 +1764,7 @@ class ExamManager:
     def create_blank_exam(self, title: str, technician_level: str, level_percentage: int) -> int:
         """Creates a blank draft exam for the given level."""
         technician_level = self.normalize_level(technician_level)
-        level_descriptions = {
-            'Level 0': 'Niveau Initial (Débutant)',
-            'Level 1': 'CSwin Basic Knowledge',
-            'Level 2': 'CSwin Creation Hardware',
-            'Level 3': 'CSwin & Brainware & Vacuum',
-            'Level 4': 'CSwin & Brainware & Vacuum',
-            'LEVEL 0%':   'Niveau Initial (Débutant)',
-            'LEVEL 25%':  'CSwin Basic Knowledge',
-            'LEVEL 50%':  'CSwin Creation Hardware',
-            'LEVEL 75%':  'CSwin & Brainware & Vacuum',
-            'LEVEL 100%': 'CSwin & Brainware & Vacuum',
-        }
-        desc = level_descriptions.get(technician_level, '')
+        desc = self.LEVEL_DESCRIPTIONS.get(technician_level, '')
         with self._get_conn() as conn:
             cur = conn.cursor()
             cur.execute("""
@@ -1608,7 +1778,13 @@ class ExamManager:
         """Returns all technicians for the manual level override dropdown."""
         with self._get_conn() as conn:
             cur = conn.cursor()
-            cur.execute("SELECT id, name, matricule, shift, technician_level FROM users WHERE role = 'TECHNICIAN' ORDER BY name ASC")
+            cur.execute("""
+                SELECT id, name, matricule, shift, technician_level
+                FROM users
+                WHERE role = 'TECHNICIAN'
+                  AND COALESCE(employment_status, 'ACTIVE') != 'RESIGNED'
+                ORDER BY name ASC
+            """)
             return [dict(r) for r in cur.fetchall()]
 
     # ── History & Technician Card Data Retrieval ────────────────────────────
@@ -1749,11 +1925,14 @@ class ExamManager:
     def get_all_results(self, filters=None):
         query = """
             SELECT ea.id as attempt_id, ea.started_at, ea.submitted_at, ea.score, ea.percentage, ea.status,
-                   u.name as tech_name, u.matricule as tech_mat, u.technician_level,
+                   COALESCE(ea.rate_outcome, CASE WHEN ea.status = 'passed' THEN 'PASSED' ELSE 'RETAKE_REQUIRED' END) as rate_outcome,
+                   ef.id as followup_id, ef.status as followup_status, ef.retake_date, ef.training_title, ef.training_date,
+                   u.id as user_id, u.name as tech_name, u.matricule as tech_mat, u.technician_level,
                    e.title as exam_title, e.number_of_questions
             FROM exam_attempts ea
             JOIN users u ON ea.user_id = u.id
             JOIN exams e ON ea.exam_id = e.id
+            LEFT JOIN exam_followups ef ON ef.attempt_id = ea.id
             WHERE ea.status != 'running'
         """
         params = []
@@ -2097,5 +2276,339 @@ class ExamManager:
                         logger.error(f"Error reimporting {f}: {e}")
 
         return {'success': True, 'reimported': reimported}
+
+    # ── Rate Exam Followups & Level-Delay Eligibility Notifications ───────
+
+    def get_followup_for_attempt(self, attempt_id: int) -> dict:
+        with self._get_conn() as conn:
+            cur = conn.cursor()
+            cur.execute(
+                """
+                SELECT ef.*, e.title as exam_title, e.technician_level as target_level,
+                       u.name as tech_name, u.matricule as tech_mat
+                FROM exam_followups ef
+                JOIN exams e ON ef.exam_id = e.id
+                JOIN users u ON ef.user_id = u.id
+                WHERE ef.attempt_id = ?
+                """,
+                (int(attempt_id),),
+            )
+            r = cur.fetchone()
+            return dict(r) if r else None
+
+    def get_exam_followups(self, status_filter: str = "", outcome_filter: str = "") -> list:
+        query = """
+            SELECT ef.*, e.title as exam_title, e.technician_level as target_level,
+                   u.name as tech_name, u.matricule as tech_mat, u.shift as tech_shift,
+                   u.technician_level as current_level, ea.submitted_at
+            FROM exam_followups ef
+            JOIN exams e ON ef.exam_id = e.id
+            JOIN users u ON ef.user_id = u.id
+            JOIN exam_attempts ea ON ef.attempt_id = ea.id
+            WHERE COALESCE(u.employment_status, 'ACTIVE') != 'RESIGNED'
+        """
+        params = []
+        if status_filter:
+            query += " AND ef.status = ?"
+            params.append(status_filter.strip().upper())
+        if outcome_filter:
+            query += " AND ef.rate_outcome = ?"
+            params.append(outcome_filter.strip().upper())
+        query += """
+            ORDER BY CASE ef.status WHEN 'PENDING' THEN 0 WHEN 'SCHEDULED' THEN 1 WHEN 'TRAINING_PLANNED' THEN 2 ELSE 3 END,
+                     ef.created_at DESC
+        """
+        with self._get_conn() as conn:
+            cur = conn.cursor()
+            cur.execute(query, params)
+            return [dict(r) for r in cur.fetchall()]
+
+    def schedule_exam_followup(
+        self,
+        followup_id: int,
+        retake_date: str = "",
+        training_title: str = "",
+        training_date: str = "",
+        admin_notes: str = "",
+        decided_by: str = "",
+    ) -> tuple:
+        clean_retake = (retake_date or "").strip()
+        clean_training = (training_title or "").strip()
+        clean_tdate = (training_date or "").strip()
+        clean_notes = (admin_notes or "").strip()
+
+        with self._get_conn() as conn:
+            cur = conn.cursor()
+            cur.execute(
+                """
+                SELECT ef.*, e.title as exam_title, e.technician_level as target_level,
+                       u.name as tech_name, u.matricule as tech_mat
+                FROM exam_followups ef
+                JOIN exams e ON ef.exam_id = e.id
+                JOIN users u ON ef.user_id = u.id
+                WHERE ef.id = ?
+                """,
+                (int(followup_id),),
+            )
+            row = cur.fetchone()
+            if not row:
+                return False, "Suivi d'examen introuvable.", None
+            rec = dict(row)
+
+            if rec["rate_outcome"] == "TRAINING_REQUIRED":
+                if not clean_training and not clean_retake:
+                    return False, "Veuillez indiquer la formation requise et/ou la date du prochain examen.", None
+                new_status = "TRAINING_PLANNED"
+            else:
+                if not clean_retake:
+                    return False, "Veuillez choisir une date de repassage de l'examen.", None
+                new_status = "SCHEDULED"
+
+            cur.execute(
+                """
+                UPDATE exam_followups
+                SET retake_date = ?,
+                    training_title = ?,
+                    training_date = ?,
+                    admin_notes = ?,
+                    decided_by = ?,
+                    decided_at = CURRENT_TIMESTAMP,
+                    status = ?,
+                    updated_at = CURRENT_TIMESTAMP
+                WHERE id = ?
+                """,
+                (clean_retake, clean_training, clean_tdate, clean_notes, decided_by, new_status, int(followup_id)),
+            )
+
+            # If training was specified for <70% case, also record in technician_events
+            if rec["rate_outcome"] == "TRAINING_REQUIRED" and clean_training:
+                try:
+                    cur.execute(
+                        """
+                        INSERT INTO technician_events (
+                            user_id, matricule, event_category, title,
+                            level_or_grade, issuer, event_date, notes, created_by
+                        ) VALUES (?, ?, 'FORMATION', ?, ?, 'SEBN-TN Formation Planifiée', ?, ?, ?)
+                        """,
+                        (
+                            rec["user_id"],
+                            rec.get("tech_mat") or "",
+                            clean_training,
+                            rec.get("target_level") or "",
+                            clean_tdate or datetime.date.today().isoformat(),
+                            f"Suite à l'échec examen {rec['exam_title']} ({rec['percentage']}%). Repassage prévu: {clean_retake or 'À fixer'}. {clean_notes}".strip(),
+                            decided_by,
+                        ),
+                    )
+                except Exception as e:
+                    logger.warning(f"Could not log planned formation event: {e}")
+
+            conn.commit()
+            rec.update({
+                "retake_date": clean_retake,
+                "training_title": clean_training,
+                "training_date": clean_tdate,
+                "admin_notes": clean_notes,
+                "status": new_status,
+            })
+        return True, "Planification enregistrée avec succès.", rec
+
+    @staticmethod
+    def _add_months(base_date: datetime.date, months: int) -> datetime.date:
+        total_m = (base_date.month - 1) + int(months)
+        year = base_date.year + total_m // 12
+        month = (total_m % 12) + 1
+        max_day = calendar.monthrange(year, month)[1]
+        return datetime.date(year, month, min(base_date.day, max_day))
+
+    @staticmethod
+    def _parse_date_only(raw_val) -> datetime.date:
+        s = str(raw_val or "").strip()[:10]
+        if not s:
+            return None
+        try:
+            parts = [int(p) for p in s.split("-")]
+            if len(parts) == 3:
+                return datetime.date(parts[0], parts[1], parts[2])
+        except Exception:
+            pass
+        return None
+
+    def get_technician_exam_eligibility(self, as_of_date: datetime.date = None) -> list:
+        """
+        Calculates which active technicians are eligible (or due soon) for the next level exam
+        based on configured month delays:
+          0->1 (6m), 1->2 (6m), 2->3 (6m default), 3->4 (12m), 4->5 (24m).
+        """
+        today = as_of_date or datetime.date.today()
+        policy = self.get_exam_policy()
+        delay_map = {
+            "Level 0": ("Level 1", int(policy.get("delay_0_to_1_months", 6))),
+            "Level 1": ("Level 2", int(policy.get("delay_1_to_2_months", 6))),
+            "Level 2": ("Level 3", int(policy.get("delay_2_to_3_months", 6))),
+            "Level 3": ("Level 4", int(policy.get("delay_3_to_4_months", 12))),
+            "Level 4": ("Level 5", int(policy.get("delay_4_to_5_months", 24))),
+        }
+
+        items = []
+        with self._get_conn() as conn:
+            cur = conn.cursor()
+            cur.execute("""
+                SELECT id, name, matricule, shift, technician_level, hire_date, created_at, zone
+                FROM users
+                WHERE role = 'TECHNICIAN'
+                  AND COALESCE(is_active, 1) = 1
+                  AND COALESCE(employment_status, 'ACTIVE') != 'RESIGNED'
+                ORDER BY name ASC
+            """)
+            techs = [dict(r) for r in cur.fetchall()]
+
+            # Preload published exams mapped by normalized level
+            cur.execute("SELECT id, title, technician_level, duration, number_of_questions FROM exams WHERE status = 'published'")
+            exam_by_level = {}
+            for er in cur.fetchall():
+                nl = self.normalize_level(er["technician_level"])
+                if nl not in exam_by_level:
+                    exam_by_level[nl] = dict(er)
+
+            for t in techs:
+                cur_lvl = self.normalize_level(t.get("technician_level"))
+                if cur_lvl not in delay_map:
+                    continue  # Level 5 (max) reached
+                next_lvl, req_months = delay_map[cur_lvl]
+                uid = t["id"]
+
+                since_dt = None
+                since_source = "hire_date"
+                if cur_lvl != "Level 0":
+                    # Check level_change_log first
+                    cur.execute(
+                        """
+                        SELECT changed_at FROM level_change_log
+                        WHERE user_id = ? AND new_level = ?
+                        ORDER BY changed_at DESC LIMIT 1
+                        """,
+                        (uid, cur_lvl),
+                    )
+                    log_r = cur.fetchone()
+                    if log_r and log_r["changed_at"]:
+                        since_dt = self._parse_date_only(log_r["changed_at"])
+                        since_source = "level_change_log"
+
+                    if since_dt is None:
+                        cur.execute(
+                            """
+                            SELECT ea.submitted_at
+                            FROM exam_attempts ea
+                            JOIN exams e ON ea.exam_id = e.id
+                            WHERE ea.user_id = ? AND ea.status = 'passed'
+                            ORDER BY ea.submitted_at DESC LIMIT 1
+                            """,
+                            (uid,),
+                        )
+                        att_r = cur.fetchone()
+                        if att_r and att_r["submitted_at"]:
+                            since_dt = self._parse_date_only(att_r["submitted_at"])
+                            since_source = "exam_passed"
+
+                if since_dt is None:
+                    since_dt = self._parse_date_only(t.get("hire_date"))
+                    since_source = "hire_date"
+                if since_dt is None:
+                    since_dt = self._parse_date_only(t.get("created_at"))
+                    since_source = "created_at"
+                if since_dt is None:
+                    continue
+
+                due_dt = self._add_months(since_dt, req_months)
+                days_remaining = (due_dt - today).days
+                if days_remaining <= 0:
+                    elig_status = "ELIGIBLE"
+                elif days_remaining <= 30:
+                    elig_status = "DUE_SOON"
+                else:
+                    elig_status = "WAIT"
+
+                items.append({
+                    "user_id": uid,
+                    "name": t["name"],
+                    "matricule": t.get("matricule") or "",
+                    "shift": t.get("shift") or "A",
+                    "zone": t.get("zone") or "",
+                    "current_level": cur_lvl,
+                    "current_description": self.LEVEL_DESCRIPTIONS.get(cur_lvl, ""),
+                    "next_level": next_lvl,
+                    "next_description": self.LEVEL_DESCRIPTIONS.get(next_lvl, ""),
+                    "required_months": req_months,
+                    "since_date": since_dt.isoformat(),
+                    "since_date_fr": since_dt.strftime("%d/%m/%Y"),
+                    "since_source": since_source,
+                    "due_date": due_dt.isoformat(),
+                    "due_date_fr": due_dt.strftime("%d/%m/%Y"),
+                    "days_remaining": days_remaining,
+                    "days_overdue": abs(days_remaining) if days_remaining <= 0 else 0,
+                    "eligibility_status": elig_status,
+                    "recommended_exam": exam_by_level.get(next_lvl),
+                })
+
+        # Sort eligible / overdue first, then due soon, then ascending due_date
+        order_rank = {"ELIGIBLE": 0, "DUE_SOON": 1, "WAIT": 2}
+        items.sort(key=lambda x: (order_rank.get(x["eligibility_status"], 9), x["due_date"], x["name"]))
+        return items
+
+    def sync_exam_notifications(self, ima_db) -> int:
+        """
+        Ensures deduplicated web_notifications exist for every technician currently ELIGIBLE
+        for their next level exam (notifies both Admin/Owner and the technician themselves).
+        Returns count of eligible alerts synced.
+        """
+        if not ima_db:
+            return 0
+        elig_items = self.get_technician_exam_eligibility()
+        synced = 0
+        for item in elig_items:
+            if item["eligibility_status"] != "ELIGIBLE":
+                continue
+            uid = item["user_id"]
+            cur_lvl = item["current_level"]
+            next_lvl = item["next_level"]
+            next_desc = item["next_description"]
+            months = item["required_months"]
+            delay_txt = f"{months // 12} an{'s' if months >= 24 else ''}" if months >= 12 and months % 12 == 0 else f"{months} mois"
+            due_fr = item["due_date_fr"]
+
+            # 1. Admin/Owner notification
+            ima_db.create_web_notification(
+                notif_type="EXAM_ELIGIBILITY",
+                title=f"Examen Requis : {item['name']} ({next_lvl} — {next_desc})",
+                message=(
+                    f"{item['name']} ({item['matricule'] or 'Sans matricule'}) est au niveau {cur_lvl} "
+                    f"et a atteint le délai requis de {delay_txt} (échéance {due_fr}). "
+                    f"Il doit passer l'examen {next_lvl} ({next_desc})."
+                ),
+                severity="WARNING",
+                link_url="/training/followups",
+                created_by="Système Formation",
+                target_role="ADMIN",
+                dedup_key=f"ELIG_ADMIN_{uid}_{cur_lvl}_{next_lvl}",
+            )
+
+            # 2. Technician personal notification
+            ima_db.create_web_notification(
+                notif_type="EXAM_ELIGIBILITY",
+                title=f"Épreuve {next_lvl} ({next_desc}) disponible",
+                message=(
+                    f"Votre délai de {delay_txt} au niveau {cur_lvl} est atteint (échéance {due_fr}). "
+                    f"Vous devez passer l'examen {next_lvl} — {next_desc}."
+                ),
+                severity="INFO",
+                link_url="/training/my-exams",
+                created_by="Système Formation",
+                target_user_id=uid,
+                target_role="TECHNICIAN",
+                dedup_key=f"ELIG_TECH_{uid}_{cur_lvl}_{next_lvl}",
+            )
+            synced += 1
+        return synced
 
 

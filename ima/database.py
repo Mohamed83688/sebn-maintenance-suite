@@ -9,6 +9,7 @@ import datetime
 import json
 import time
 import random
+from typing import Optional
 
 
 def make_safe_method(method):
@@ -199,6 +200,93 @@ class IMADatabase:
             except Exception:
                 pass
 
+            # Migration: Add hierarchy and SAP link columns to machines (MySQL + SQLite safe)
+            for col_def in (
+                "project_name VARCHAR(150) DEFAULT ''",
+                "machine_type VARCHAR(100) DEFAULT ''",
+                "sap_code VARCHAR(100) DEFAULT ''",
+            ):
+                try:
+                    conn.execute(f"ALTER TABLE machines ADD COLUMN {col_def}")
+                except Exception:
+                    pass
+
+            # Migration: Add reference, machine_id, and source_file to asp_codes (SAP catalog)
+            for col_def in (
+                "reference VARCHAR(150) DEFAULT ''",
+                "machine_id VARCHAR(100) DEFAULT ''",
+                "source_file VARCHAR(255) DEFAULT ''",
+            ):
+                try:
+                    conn.execute(f"ALTER TABLE asp_codes ADD COLUMN {col_def}")
+                except Exception:
+                    pass
+
+            # Hierarchy manual administration tables (MySQL + SQLite safe)
+            conn.executescript("""
+                CREATE TABLE IF NOT EXISTS hierarchy_zones (
+                    id         INTEGER PRIMARY KEY AUTOINCREMENT,
+                    name       VARCHAR(150) NOT NULL UNIQUE,
+                    created_at VARCHAR(50)
+                );
+
+                CREATE TABLE IF NOT EXISTS hierarchy_types (
+                    id         INTEGER PRIMARY KEY AUTOINCREMENT,
+                    zone_name  VARCHAR(150) NOT NULL,
+                    type_name  VARCHAR(100) NOT NULL,
+                    created_at VARCHAR(50),
+                    UNIQUE(zone_name, type_name)
+                );
+
+                CREATE TABLE IF NOT EXISTS hierarchy_groups (
+                    id           INTEGER PRIMARY KEY AUTOINCREMENT,
+                    zone_name    VARCHAR(150) NOT NULL,
+                    machine_type VARCHAR(100) NOT NULL,
+                    group_name   VARCHAR(150) NOT NULL UNIQUE,
+                    updated_at   VARCHAR(50)
+                );
+
+                CREATE TABLE IF NOT EXISTS web_notifications (
+                    id                INTEGER PRIMARY KEY AUTOINCREMENT,
+                    notif_type        VARCHAR(50) NOT NULL DEFAULT 'ANOMALY',
+                    title             VARCHAR(255) NOT NULL,
+                    message           TEXT NOT NULL,
+                    severity          VARCHAR(30) NOT NULL DEFAULT 'CRITICAL',
+                    machine_id        VARCHAR(100) DEFAULT '',
+                    group_name        VARCHAR(150) DEFAULT '',
+                    intervention_code VARCHAR(100) DEFAULT '',
+                    link_url          VARCHAR(255) DEFAULT '',
+                    target_user_id    INTEGER DEFAULT NULL,
+                    target_role       VARCHAR(30) DEFAULT '',
+                    dedup_key         VARCHAR(150) DEFAULT '',
+                    created_by        VARCHAR(150) DEFAULT '',
+                    created_at        VARCHAR(50) NOT NULL
+                );
+
+                CREATE TABLE IF NOT EXISTS web_notification_reads (
+                    id              INTEGER PRIMARY KEY AUTOINCREMENT,
+                    notification_id INTEGER NOT NULL,
+                    user_key        VARCHAR(150) NOT NULL,
+                    read_at         VARCHAR(50),
+                    UNIQUE(notification_id, user_key)
+                );
+
+                CREATE TABLE IF NOT EXISTS revoked_sessions (
+                    id         INTEGER PRIMARY KEY AUTOINCREMENT,
+                    token      VARCHAR(128) NOT NULL UNIQUE,
+                    revoked_at VARCHAR(50) NOT NULL
+                );
+            """)
+            for col_def in (
+                "target_user_id INTEGER DEFAULT NULL",
+                "target_role VARCHAR(30) DEFAULT ''",
+                "dedup_key VARCHAR(150) DEFAULT ''",
+            ):
+                try:
+                    conn.execute(f"ALTER TABLE web_notifications ADD COLUMN {col_def}")
+                except Exception:
+                    pass
+
 
     # ──────────────────────────────────────────────────────────────────
     #  MACHINES CRUD
@@ -322,31 +410,163 @@ class IMADatabase:
             return conn.execute("SELECT COUNT(*) FROM machines").fetchone()[0]
 
     # ──────────────────────────────────────────────────────────────────
-    #  ASP CODES
+    #  SAP / ASP CODES (table asp_codes kept for MySQL backward compat)
     # ──────────────────────────────────────────────────────────────────
     def upsert_asp_codes(self, codes: list[dict]):
-        """codes: list of {'code': '...', 'description': '...'}"""
+        """Upserts SAP codes safely without duplicates and links matching machines."""
+        if not codes:
+            return 0
+        normalized = []
+        seen = set()
+        for item in codes:
+            c = str(item.get("code") or item.get("sap_number") or "").strip()
+            if not c or c.upper() in seen:
+                continue
+            seen.add(c.upper())
+            desc_val = str(item.get("description") or item.get("name") or item.get("designation") or "").strip()
+            ref_val = str(item.get("reference") or item.get("referance") or "").strip()
+            normalized.append({
+                "code": c,
+                "reference": ref_val,
+                "description": desc_val,
+                "machine_id": str(item.get("machine_id") or "").strip(),
+                "source_file": str(item.get("source_file") or "").strip(),
+            })
+        if not normalized:
+            return 0
+
         def _do():
             with self._conn() as conn:
                 conn.executemany("""
-                    INSERT INTO asp_codes (code, description)
-                    VALUES (:code, :description)
+                    INSERT INTO asp_codes (code, reference, description, machine_id, source_file)
+                    VALUES (:code, :reference, :description, :machine_id, :source_file)
                     ON CONFLICT(code) DO UPDATE SET
-                        description = excluded.description
-                """, codes)
+                        reference   = CASE WHEN excluded.reference != '' THEN excluded.reference ELSE asp_codes.reference END,
+                        description = CASE WHEN excluded.description != '' THEN excluded.description ELSE asp_codes.description END,
+                        machine_id  = CASE WHEN excluded.machine_id != '' THEN excluded.machine_id ELSE asp_codes.machine_id END,
+                        source_file = CASE WHEN excluded.source_file != '' THEN excluded.source_file ELSE asp_codes.source_file END
+                """, normalized)
+                # Link machines if machine_id matches an existing machine
+                for row in normalized:
+                    mid = row["machine_id"]
+                    if mid:
+                        conn.execute(
+                            "UPDATE machines SET sap_code = ? WHERE machine_id = ?",
+                            (row["code"], mid),
+                        )
         self._retry_write(_do)
-        return len(codes)
+        return len(normalized)
+
+    def upsert_sap_codes(self, codes: list[dict]):
+        """Alias for upsert_asp_codes using SAP terminology."""
+        return self.upsert_asp_codes(codes)
+
+    def add_asp_code(self, code: str, description: str, machine_id: str = "", source_file: str = "Manuel", reference: str = "") -> bool:
+        """Adds or updates a single SAP/ASP code."""
+        code = (code or "").strip()
+        if not code:
+            return False
+        self.upsert_asp_codes([{
+            "code": code,
+            "reference": (reference or "").strip(),
+            "description": (description or "").strip(),
+            "machine_id": (machine_id or "").strip(),
+            "source_file": (source_file or "Manuel").strip(),
+        }])
+        return True
+
+    def add_sap_code(self, code: str, description: str, machine_id: str = "", source_file: str = "Manuel", reference: str = "") -> bool:
+        return self.add_asp_code(code, description, machine_id=machine_id, source_file=source_file, reference=reference)
+
+    def delete_asp_code(self, code: str) -> bool:
+        """Deletes a SAP/ASP code from catalog without erasing historical interventions."""
+        code = (code or "").strip()
+        if not code:
+            return False
+        deleted = [False]
+        def _do():
+            with self._conn() as conn:
+                cur = conn.execute("DELETE FROM asp_codes WHERE code = ?", (code,))
+                deleted[0] = (cur.rowcount or 0) > 0
+        self._retry_write(_do)
+        return deleted[0]
+
+    def delete_sap_code(self, code: str) -> bool:
+        return self.delete_asp_code(code)
+
+    def clear_sap_codes(self, source_file: str = None) -> int:
+        """Clears SAP catalog entries (optionally only those from a specific source_file) safely without touching interventions."""
+        removed = [0]
+        def _do():
+            with self._conn() as conn:
+                if source_file:
+                    cur = conn.execute("DELETE FROM asp_codes WHERE source_file = ?", (source_file.strip(),))
+                else:
+                    cur = conn.execute("DELETE FROM asp_codes")
+                removed[0] = cur.rowcount or 0
+        self._retry_write(_do)
+        return removed[0]
+
+    def link_machine_sap(self, machine_id: str, sap_code: str):
+        """Associates a SAP identifier with an equipment record in machines."""
+        mid = (machine_id or "").strip()
+        sap = (sap_code or "").strip()
+        if not mid or not sap:
+            return
+        def _do():
+            with self._conn() as conn:
+                conn.execute("UPDATE machines SET sap_code = ? WHERE machine_id = ?", (sap, mid))
+        self._retry_write(_do)
+
+    def update_machine_hierarchy(self, machine_id: str, project_name: str = "", machine_type: str = "", sap_code: str = ""):
+        """Safely enriches project_name, machine_type, and sap_code on a machine without erasing existing values."""
+        mid = (machine_id or "").strip()
+        if not mid:
+            return
+        def _do():
+            with self._conn() as conn:
+                if project_name:
+                    conn.execute("UPDATE machines SET project_name = ? WHERE machine_id = ? AND (project_name IS NULL OR project_name = '')", (project_name, mid))
+                if machine_type:
+                    conn.execute("UPDATE machines SET machine_type = ? WHERE machine_id = ? AND (machine_type IS NULL OR machine_type = '')", (machine_type, mid))
+                if sap_code:
+                    conn.execute("UPDATE machines SET sap_code = ? WHERE machine_id = ?", (sap_code, mid))
+        self._retry_write(_do)
 
     def get_asp_codes_enriched(self) -> list[dict]:
-        """Returns ASP codes with their usage count in interventions."""
+        """Returns SAP/ASP codes with linked machine info and real usage count in interventions."""
         with self._conn() as conn:
-            rows = conn.execute("""
-                SELECT a.code, a.description,
-                       (SELECT COUNT(*) FROM interventions WHERE code_asp = a.code) as usage_count
-                FROM asp_codes a
-                ORDER BY usage_count DESC, a.code ASC
-            """).fetchall()
-        return [dict(r) for r in rows]
+            codes_rows = [dict(r) for r in conn.execute(
+                "SELECT code, reference, description, machine_id, source_file FROM asp_codes ORDER BY code ASC"
+            ).fetchall()]
+            ints_rows = [dict(r) for r in conn.execute(
+                "SELECT code, machine_id, code_asp FROM interventions"
+            ).fetchall()]
+            mach_rows = [dict(r) for r in conn.execute(
+                "SELECT machine_id, machine_name, sap_code FROM machines"
+            ).fetchall()]
+
+        mach_sap_map = {str(m["machine_id"]).strip(): str(m.get("sap_code") or "").strip() for m in mach_rows if m.get("sap_code")}
+        usage_counts: dict[str, int] = {}
+        seen_int = set()
+        for r in ints_rows:
+            icode = r.get("code")
+            if icode in seen_int:
+                continue
+            seen_int.add(icode)
+            sap_val = str(r.get("code_asp") or "").strip() or mach_sap_map.get(str(r.get("machine_id") or "").strip(), "")
+            if sap_val:
+                usage_counts[sap_val] = usage_counts.get(sap_val, 0) + 1
+
+        for c in codes_rows:
+            c["usage_count"] = usage_counts.get(c["code"], 0)
+            c["name"] = c.get("description") or ""
+            c["reference"] = str(c.get("reference") or "").strip()
+        codes_rows.sort(key=lambda x: (-x["usage_count"], str(x["code"]).upper()))
+        return codes_rows
+
+    def get_sap_codes_enriched(self) -> list[dict]:
+        return self.get_asp_codes_enriched()
 
     def get_asp_description(self, code: str) -> str:
         with self._conn() as conn:
@@ -354,6 +574,9 @@ class IMADatabase:
                 "SELECT description FROM asp_codes WHERE code = ?", (code,)
             ).fetchone()
         return row["description"] if row else ""
+
+    def get_sap_description(self, code: str) -> str:
+        return self.get_asp_description(code)
 
     # ──────────────────────────────────────────────────────────────────
     #  INTERVENTIONS CRUD
@@ -460,12 +683,18 @@ class IMADatabase:
 
         return self._retry_write(_do_insert)
 
-    def delete_intervention(self, code: str):
-        """Delete an intervention by its unique code."""
+    def delete_intervention(self, code: str) -> bool:
+        """Delete an intervention by its unique code. Returns True if a record was deleted."""
+        code = (code or "").strip()
+        if not code:
+            return False
+        deleted = [False]
         def _do():
             with self._conn() as conn:
-                conn.execute("DELETE FROM interventions WHERE code = ?", (code,))
+                cur = conn.execute("DELETE FROM interventions WHERE code = ?", (code,))
+                deleted[0] = (cur.rowcount or 0) > 0
         self._retry_write(_do)
+        return deleted[0]
 
     def update_intervention(self, code: str, data: dict):
         """Update an existing intervention record."""
@@ -574,126 +803,305 @@ class IMADatabase:
                 "SELECT COUNT(*) FROM interventions WHERE status = 'OPEN'"
             ).fetchone()[0]
 
+    @staticmethod
+    def _parse_iso_dt(val: str):
+        if not val:
+            return None
+        s = str(val).strip()
+        if not s:
+            return None
+        try:
+            return datetime.datetime.fromisoformat(s.replace("Z", ""))
+        except Exception:
+            pass
+        for fmt in ("%Y-%m-%dT%H:%M:%S", "%Y-%m-%d %H:%M:%S", "%Y-%m-%dT%H:%M", "%Y-%m-%d %H:%M", "%Y-%m-%d"):
+            try:
+                return datetime.datetime.strptime(s[:19], fmt)
+            except Exception:
+                continue
+        return None
+
     def get_filtered_analytics(self, date_from=None, date_to=None, machine_id=None,
-                               technician=None, status=None, category=None) -> dict:
-        """Fetch filtered analytics metrics, charts, and records for IMA dashboard."""
-        where_clauses = []
-        params = []
-
-        if date_from and str(date_from).strip():
-            where_clauses.append("DATE(created_at) >= ?")
-            params.append(str(date_from).strip())
-        if date_to and str(date_to).strip():
-            where_clauses.append("DATE(created_at) <= ?")
-            params.append(str(date_to).strip())
-        if machine_id and str(machine_id).strip() not in ('All', '', 'Tous'):
-            where_clauses.append("machine_id = ?")
-            params.append(str(machine_id).strip())
-        if technician and str(technician).strip() not in ('All', '', 'Tous'):
-            where_clauses.append("(technician_name = ? OR technician_mat = ?)")
-            tech_val = str(technician).strip()
-            params.extend([tech_val, tech_val])
-        if status and str(status).strip() not in ('All', '', 'Tous'):
-            stat_val = str(status).strip().upper()
-            if stat_val in ('CLOSED', 'TERMINÉ', 'TERMINÉE', 'TERMINE'):
-                where_clauses.append("UPPER(status) IN ('CLOSED', 'TERMINE', 'TERMINÉE')")
-            elif stat_val in ('OPEN', 'EN COURS', 'EN_COURS'):
-                where_clauses.append("UPPER(status) IN ('OPEN', 'EN COURS', 'EN_COURS')")
-            elif stat_val in ('PENDING', 'ATTENTE', 'EN ATTENTE'):
-                where_clauses.append("UPPER(status) IN ('PENDING', 'ATTENTE', 'EN ATTENTE')")
-            else:
-                where_clauses.append("UPPER(status) = ?")
-                params.append(stat_val)
-        if category and str(category).strip() not in ('All', '', 'Tous'):
-            where_clauses.append("category = ?")
-            params.append(str(category).strip())
-
-        where_sql = ("WHERE " + " AND ".join(where_clauses)) if where_clauses else ""
-
+                               technician=None, status=None, category=None,
+                               allowed_groups=None, allowed_equipments=None) -> dict:
+        """
+        Fetch filtered analytics metrics (including MTTR, MTBF, Top 10 SAP Equipment Used),
+        charts, and records for IMA dashboard. Fully compatible with MySQL & SQLite.
+        """
         with self._conn() as conn:
-            # 1. Total and KPIs
-            kpi_query = f"""
-                SELECT 
-                    COUNT(*) AS total,
-                    SUM(CASE WHEN UPPER(status) IN ('CLOSED', 'TERMINE', 'TERMINÉE') THEN 1 ELSE 0 END) AS closed,
-                    SUM(CASE WHEN UPPER(status) IN ('OPEN', 'EN COURS', 'EN_COURS') THEN 1 ELSE 0 END) AS open,
-                    SUM(CASE WHEN UPPER(status) IN ('PENDING', 'ATTENTE', 'EN ATTENTE') THEN 1 ELSE 0 END) AS pending,
-                    COALESCE(SUM(downtime_minutes), 0) AS total_downtime,
-                    COALESCE(AVG(CASE WHEN UPPER(status) IN ('CLOSED', 'TERMINE', 'TERMINÉE') AND downtime_minutes > 0 THEN downtime_minutes END), 0) AS avg_downtime
-                FROM interventions {where_sql}
-            """
-            kpi_row = conn.execute(kpi_query, params).fetchone()
-            total = kpi_row["total"] or 0
-            closed = kpi_row["closed"] or 0
-            open_count = kpi_row["open"] or 0
-            pending = kpi_row["pending"] or 0
-            total_downtime = kpi_row["total_downtime"] or 0.0
-            avg_downtime = round(kpi_row["avg_downtime"] or 0.0, 1)
-            closure_rate = round((closed / total) * 100, 1) if total > 0 else 0
+            all_rows = [dict(r) for r in conn.execute("SELECT * FROM interventions ORDER BY created_at DESC").fetchall()]
+            mach_rows = [dict(r) for r in conn.execute("SELECT machine_id, machine_name, group_name, project_name, machine_type, sap_code FROM machines").fetchall()]
+            sap_rows = [dict(r) for r in conn.execute("SELECT code, reference, description, machine_id, source_file FROM asp_codes").fetchall()]
 
-            # 2. Timeline / Evolution
-            trend_query = f"""
-                SELECT 
-                    DATE(created_at) AS period,
-                    COUNT(*) AS count,
-                    SUM(CASE WHEN UPPER(status) IN ('CLOSED', 'TERMINE', 'TERMINÉE') THEN 1 ELSE 0 END) AS closed,
-                    SUM(CASE WHEN UPPER(status) IN ('OPEN', 'EN COURS', 'EN_COURS') THEN 1 ELSE 0 END) AS open,
-                    COALESCE(SUM(downtime_minutes), 0) AS downtime
-                FROM interventions {where_sql}
-                GROUP BY DATE(created_at)
-                ORDER BY period ASC
-            """
-            timeline_rows = conn.execute(trend_query, params).fetchall()
+        # Deduplicate interventions by unique code (fallback id)
+        seen_codes = set()
+        unique_rows = []
+        for r in all_rows:
+            k = r.get("code") or f"id:{r.get('id')}"
+            if k not in seen_codes:
+                seen_codes.add(k)
+                unique_rows.append(r)
 
-            # 3. Status breakdown
-            status_query = f"""
-                SELECT 
-                    CASE 
-                        WHEN UPPER(status) IN ('CLOSED', 'TERMINE', 'TERMINÉE') THEN 'Terminée'
-                        WHEN UPPER(status) IN ('OPEN', 'EN COURS', 'EN_COURS') THEN 'En cours'
-                        WHEN UPPER(status) IN ('PENDING', 'ATTENTE', 'EN ATTENTE') THEN 'En attente'
-                        ELSE status
-                    END AS status_label,
-                    COUNT(*) AS count
-                FROM interventions {where_sql}
-                GROUP BY status_label
-                ORDER BY count DESC
-            """
-            status_rows = conn.execute(status_query, params).fetchall()
+        # Build lookup maps
+        mach_map = {str(m.get("machine_id") or "").strip(): m for m in mach_rows if m.get("machine_id")}
+        mach_sap_map = {mid: str(m.get("sap_code") or "").strip() for mid, m in mach_map.items() if m.get("sap_code")}
+        mach_name_map = {mid: str(m.get("machine_name") or mid).strip() for mid, m in mach_map.items()}
+        mach_group_map = {mid: str(m.get("group_name") or "").strip() for mid, m in mach_map.items()}
+        sap_desc_map = {str(s.get("code") or "").strip(): str(s.get("description") or "").strip() for s in sap_rows if s.get("code")}
+        sap_ref_map = {str(s.get("code") or "").strip(): str(s.get("reference") or "").strip() for s in sap_rows if s.get("code") and s.get("reference")}
+        sap_mach_map = {str(s.get("code") or "").strip(): str(s.get("machine_id") or "").strip() for s in sap_rows if s.get("code") and s.get("machine_id")}
 
-            # 4. Top machines by intervention count
-            top_machines_query = f"""
-                SELECT machine_id, group_name, COUNT(*) AS count, COALESCE(SUM(downtime_minutes), 0) AS total_downtime
-                FROM interventions {where_sql}
-                GROUP BY machine_id
-                ORDER BY count DESC
-                LIMIT 10
-            """
-            top_machines_rows = conn.execute(top_machines_query, params).fetchall()
+        # Filter dropdown source lists (from complete DB before filtering)
+        all_machines_set = {mid for mid in mach_map.keys() if mid} | {str(r.get("machine_id") or "").strip() for r in unique_rows if r.get("machine_id")}
+        all_machines = sorted(all_machines_set)
+        all_technicians = sorted({str(r.get("technician_name") or "").strip() for r in unique_rows if str(r.get("technician_name") or "").strip()})
+        all_categories = sorted({str(r.get("category") or "").strip() for r in unique_rows if str(r.get("category") or "").strip()})
 
-            # 5. Downtime per machine
-            dt_where = f"{where_sql} AND downtime_minutes > 0" if where_sql else "WHERE downtime_minutes > 0"
-            downtime_machines_query = f"""
-                SELECT machine_id, COALESCE(SUM(downtime_minutes), 0) AS total_downtime, COUNT(*) AS count
-                FROM interventions {dt_where}
-                GROUP BY machine_id
-                ORDER BY total_downtime DESC
-                LIMIT 10
-            """
-            downtime_machines_rows = conn.execute(downtime_machines_query, params).fetchall()
+        # Normalize filter criteria
+        df_str = str(date_from).strip() if date_from and str(date_from).strip() else ""
+        dt_str = str(date_to).strip() if date_to and str(date_to).strip() else ""
+        single_mid = str(machine_id).strip() if machine_id and str(machine_id).strip() not in ("All", "", "Tous") else ""
+        tech_filter = str(technician).strip() if technician and str(technician).strip() not in ("All", "", "Tous") else ""
+        cat_filter = str(category).strip() if category and str(category).strip() not in ("All", "", "Tous") else ""
+        stat_filter = str(status).strip().upper() if status and str(status).strip() not in ("All", "", "Tous") else ""
 
-            # 6. Detailed interventions list
-            table_query = f"""
-                SELECT * FROM interventions {where_sql}
-                ORDER BY created_at DESC
-                LIMIT 200
-            """
-            interventions_rows = conn.execute(table_query, params).fetchall()
+        grp_filter_set = {str(g).strip().lower() for g in (allowed_groups or []) if str(g).strip()}
+        eq_filter_set = {str(e).strip().lower() for e in (allowed_equipments or []) if str(e).strip()}
 
-            # 7. Available filter options from DB
-            all_machines = [r[0] for r in conn.execute("SELECT DISTINCT machine_id FROM machines WHERE machine_id != '' UNION SELECT DISTINCT machine_id FROM interventions WHERE machine_id != '' ORDER BY 1").fetchall()]
-            all_technicians = [r[0] for r in conn.execute("SELECT DISTINCT technician_name FROM interventions WHERE technician_name != '' ORDER BY 1").fetchall()]
-            all_categories = [r[0] for r in conn.execute("SELECT DISTINCT category FROM interventions WHERE category != '' ORDER BY 1").fetchall()]
+        filtered = []
+        for r in unique_rows:
+            mid = str(r.get("machine_id") or "").strip()
+            grp = str(r.get("group_name") or "").strip() or mach_group_map.get(mid, "")
+            created_date = str(r.get("created_at") or "").replace("T", " ")[:10]
+
+            if df_str and created_date and created_date < df_str:
+                continue
+            if dt_str and created_date and created_date > dt_str:
+                continue
+            if single_mid and mid != single_mid:
+                continue
+            if eq_filter_set and mid.lower() not in eq_filter_set:
+                continue
+            elif grp_filter_set:
+                resolved_grp = mach_group_map.get(mid, grp).lower()
+                if grp.lower() not in grp_filter_set and resolved_grp not in grp_filter_set:
+                    continue
+            if tech_filter and tech_filter not in (str(r.get("technician_name") or "").strip(), str(r.get("technician_mat") or "").strip()):
+                continue
+            if cat_filter and str(r.get("category") or "").strip() != cat_filter:
+                continue
+            if stat_filter:
+                st = str(r.get("status") or "").strip().upper()
+                if stat_filter in ("CLOSED", "TERMINÉ", "TERMINÉE", "TERMINE"):
+                    if st not in ("CLOSED", "TERMINE", "TERMINÉE", "CLOTUREE", "CLÔTURÉE"):
+                        continue
+                elif stat_filter in ("OPEN", "EN COURS", "EN_COURS"):
+                    if st not in ("OPEN", "EN COURS", "EN_COURS"):
+                        continue
+                elif stat_filter in ("PENDING", "ATTENTE", "EN ATTENTE"):
+                    if st not in ("PENDING", "ATTENTE", "EN ATTENTE"):
+                        continue
+                elif st != stat_filter:
+                    continue
+
+            # Attach resolved SAP code & equipment name for downstream display
+            sap_id = str(r.get("code_asp") or "").strip() or mach_sap_map.get(mid, "")
+            r_copy = dict(r)
+            r_copy["sap_code"] = sap_id
+            if mid and mid in mach_name_map and not r_copy.get("machine_name"):
+                r_copy["machine_name"] = mach_name_map[mid]
+            filtered.append(r_copy)
+
+        # 1. Core KPIs + MTTR
+        total = len(filtered)
+        closed = 0
+        open_count = 0
+        pending = 0
+        total_downtime = 0.0
+        closed_downtimes = []
+
+        timeline_map = {}
+        status_map = {}
+        top_mach_map = {}
+        dt_mach_map = {}
+        sap_usage_map = {}
+        total_with_sap = 0
+
+        # For MTBF per machine
+        per_machine_failures = {}
+        all_failure_dts = []
+
+        for r in filtered:
+            st = str(r.get("status") or "").strip().upper()
+            dt_min = float(r.get("downtime_minutes") or 0.0)
+            total_downtime += dt_min
+            mid = str(r.get("machine_id") or "").strip() or "Inconnue"
+            grp = str(r.get("group_name") or "").strip() or mach_group_map.get(mid, "")
+
+            if st in ("CLOSED", "TERMINE", "TERMINÉE", "CLOTUREE", "CLÔTURÉE"):
+                closed += 1
+                st_label = "Terminée"
+                if dt_min > 0:
+                    closed_downtimes.append(dt_min)
+            elif st in ("OPEN", "EN COURS", "EN_COURS"):
+                open_count += 1
+                st_label = "En cours"
+            elif st in ("PENDING", "ATTENTE", "EN ATTENTE"):
+                pending += 1
+                st_label = "En attente"
+            else:
+                st_label = st or "Autre"
+
+            status_map[st_label] = status_map.get(st_label, 0) + 1
+
+            period = str(r.get("created_at") or "").replace("T", " ")[:10] or "Inconnue"
+            if period not in timeline_map:
+                timeline_map[period] = {"period": period, "count": 0, "closed": 0, "open": 0, "downtime": 0.0}
+            timeline_map[period]["count"] += 1
+            if st_label == "Terminée":
+                timeline_map[period]["closed"] += 1
+            elif st_label == "En cours":
+                timeline_map[period]["open"] += 1
+            timeline_map[period]["downtime"] += dt_min
+
+            if mid not in top_mach_map:
+                top_mach_map[mid] = {"machine_id": mid, "group_name": grp, "count": 0, "total_downtime": 0.0}
+            top_mach_map[mid]["count"] += 1
+            top_mach_map[mid]["total_downtime"] += dt_min
+
+            if dt_min > 0:
+                if mid not in dt_mach_map:
+                    dt_mach_map[mid] = {"machine_id": mid, "total_downtime": 0.0, "count": 0}
+                dt_mach_map[mid]["total_downtime"] += dt_min
+                dt_mach_map[mid]["count"] += 1
+
+            # MTBF failure timestamp collection
+            start_dt = self._parse_iso_dt(r.get("start_time")) or self._parse_iso_dt(r.get("created_at"))
+            end_dt = self._parse_iso_dt(r.get("end_time")) or self._parse_iso_dt(r.get("closed_at"))
+            if start_dt:
+                all_failure_dts.append(start_dt)
+                per_machine_failures.setdefault(mid, []).append({
+                    "id": int(r.get("id") or 0),
+                    "start_dt": start_dt,
+                    "end_dt": end_dt,
+                    "downtime_min": dt_min,
+                })
+
+            # Top 10 SAP Equipment aggregation (unique per intervention record)
+            sap_id = str(r.get("sap_code") or "").strip()
+            if sap_id:
+                total_with_sap += 1
+                linked_mid = sap_mach_map.get(sap_id) or (mid if mid != "Inconnue" else "")
+                eq_name = (
+                    sap_desc_map.get(sap_id)
+                    or (mach_name_map.get(linked_mid) if linked_mid else "")
+                    or (mid if mid != "Inconnue" else sap_id)
+                )
+                if sap_id not in sap_usage_map:
+                    sap_usage_map[sap_id] = {
+                        "sap_code": sap_id,
+                        "reference": sap_ref_map.get(sap_id, ""),
+                        "equipment_name": eq_name,
+                        "count": 0,
+                        "total_downtime": 0.0,
+                        "machines": set(),
+                    }
+                sap_usage_map[sap_id]["count"] += 1
+                sap_usage_map[sap_id]["total_downtime"] += dt_min
+                if mid != "Inconnue":
+                    sap_usage_map[sap_id]["machines"].add(mid)
+
+        avg_downtime = round(sum(closed_downtimes) / len(closed_downtimes), 1) if closed_downtimes else 0.0
+        closure_rate = round((closed / total) * 100, 1) if total > 0 else 0.0
+
+        # 2. MTBF Calculation (Mean Time Between Failures — strictly from real timestamps)
+        per_machine_intervals = []
+        for mid, failures in per_machine_failures.items():
+            if len(failures) < 2:
+                continue
+            failures.sort(key=lambda f: (f["start_dt"], f["id"]))
+            for idx in range(len(failures) - 1):
+                f_prev = failures[idx]
+                f_curr = failures[idx + 1]
+                prev_start = f_prev["start_dt"]
+                curr_start = f_curr["start_dt"]
+                if f_prev["end_dt"] and f_prev["end_dt"] >= prev_start and f_prev["end_dt"] <= curr_start:
+                    prev_end = f_prev["end_dt"]
+                else:
+                    est_end = prev_start + datetime.timedelta(minutes=max(0.0, f_prev["downtime_min"]))
+                    prev_end = min(curr_start, est_end)
+                uptime_hrs = max(0.0, (curr_start - prev_end).total_seconds() / 3600.0)
+                per_machine_intervals.append(uptime_hrs)
+
+        if per_machine_intervals:
+            mtbf_hours = round(sum(per_machine_intervals) / len(per_machine_intervals), 2)
+            mtbf_intervals = len(per_machine_intervals)
+            mtbf_method = "per_machine_intervals"
+            mtbf_method_note = (
+                f"Calculé à partir de {mtbf_intervals} intervalle(s) réel(s) entre pannes consécutives "
+                f"par machine (temps écoulé hors temps d'arrêt MTTR)."
+            )
+        elif len(all_failure_dts) >= 2:
+            span_hrs = max(
+                0.0,
+                (max(all_failure_dts) - min(all_failure_dts)).total_seconds() / 3600.0 - (total_downtime / 60.0),
+            )
+            mtbf_intervals = len(all_failure_dts) - 1
+            mtbf_hours = round(span_hrs / mtbf_intervals, 2)
+            mtbf_method = "fleet_observed_span"
+            mtbf_method_note = (
+                f"Calculé sur l'étendue chronologique réelle entre {len(all_failure_dts)} pannes "
+                f"observées dans le périmètre sélectionné (hors temps d'arrêt)."
+            )
+        else:
+            mtbf_hours = None
+            mtbf_intervals = 0
+            mtbf_method = "insufficient_data"
+            mtbf_method_note = (
+                "Au moins 2 pannes horodatées sont nécessaires pour mesurer le temps moyen entre pannes "
+                "(aucune heure d'opération fictive n'est inventée)."
+            )
+
+        if mtbf_hours is None:
+            mtbf_days = None
+            mtbf_display = "N/A"
+            mtbf_unit = "< 2 pannes"
+        elif mtbf_hours >= 48.0:
+            mtbf_days = round(mtbf_hours / 24.0, 2)
+            mtbf_display = f"{mtbf_days}"
+            mtbf_unit = "j"
+        else:
+            mtbf_days = round(mtbf_hours / 24.0, 2)
+            mtbf_display = f"{mtbf_hours}"
+            mtbf_unit = "h"
+
+        # 3. Top 10 SAP Equipment Used
+        sap_sorted = sorted(
+            sap_usage_map.values(),
+            key=lambda x: (-x["count"], -x["total_downtime"], x["sap_code"]),
+        )[:10]
+        top_sap_equipment = []
+        for rank_idx, entry in enumerate(sap_sorted, 1):
+            cnt = entry["count"]
+            freq_pct = round((cnt / total) * 100, 1) if total > 0 else 0.0
+            sap_share_pct = round((cnt / total_with_sap) * 100, 1) if total_with_sap > 0 else 0.0
+            top_sap_equipment.append({
+                "rank": rank_idx,
+                "sap_code": entry["sap_code"],
+                "reference": entry.get("reference", ""),
+                "equipment_name": entry["equipment_name"],
+                "name": entry["equipment_name"],
+                "count": cnt,
+                "frequency_pct": freq_pct,
+                "sap_share_pct": sap_share_pct,
+                "total_downtime": round(entry["total_downtime"], 1),
+                "machines_list": sorted(entry["machines"]),
+            })
+
+        timeline_list = sorted(timeline_map.values(), key=lambda x: x["period"])
+        status_list = [{"status_label": k, "count": v} for k, v in sorted(status_map.items(), key=lambda kv: -kv[1])]
+        top_machines_list = sorted(top_mach_map.values(), key=lambda x: (-x["count"], -x["total_downtime"]))[:10]
+        dt_machines_list = sorted(dt_mach_map.values(), key=lambda x: (-x["total_downtime"], -x["count"]))[:10]
 
         return {
             "kpis": {
@@ -703,18 +1111,31 @@ class IMADatabase:
                 "pending": pending,
                 "total_downtime": total_downtime,
                 "avg_downtime": avg_downtime,
-                "closure_rate": closure_rate
+                "closure_rate": closure_rate,
+                "mtbf_hours": mtbf_hours,
+                "mtbf_days": mtbf_days,
+                "mtbf_display": mtbf_display,
+                "mtbf_unit": mtbf_unit,
+                "mtbf_intervals": mtbf_intervals,
+                "mtbf_method": mtbf_method,
+                "mtbf_method_note": mtbf_method_note,
             },
-            "timeline": [dict(r) for r in timeline_rows],
-            "by_status": [dict(r) for r in status_rows],
-            "top_machines": [dict(r) for r in top_machines_rows],
-            "downtime_machines": [dict(r) for r in downtime_machines_rows],
-            "interventions": [dict(r) for r in interventions_rows],
+            "timeline": timeline_list,
+            "by_status": status_list,
+            "top_machines": top_machines_list,
+            "downtime_machines": dt_machines_list,
+            "top_sap_equipment": top_sap_equipment,
+            "sap_summary": {
+                "total_with_sap": total_with_sap,
+                "unique_sap_used": len(sap_usage_map),
+                "catalog_count": len(sap_rows),
+            },
+            "interventions": filtered[:200],
             "filters": {
                 "machines": all_machines,
                 "technicians": all_technicians,
-                "categories": all_categories
-            }
+                "categories": all_categories,
+            },
         }
 
     def get_analytics_bundle(self):
@@ -755,7 +1176,7 @@ class IMADatabase:
 
             # 3. Pareto Machines
             pareto_machines = conn.execute("""
-                SELECT machine_id, group_name, COUNT(*) AS failure_count, SUM(downtime_minutes) AS total_downtime
+                SELECT machine_id, MAX(group_name) AS group_name, COUNT(*) AS failure_count, SUM(downtime_minutes) AS total_downtime
                 FROM interventions GROUP BY machine_id ORDER BY failure_count DESC LIMIT 20
             """).fetchall()
 
@@ -765,7 +1186,7 @@ class IMADatabase:
                 FROM interventions WHERE category != '' GROUP BY category ORDER BY count DESC LIMIT 10
             """).fetchall()
 
-            # 4b. Top ASP Codes (Most used SAP TN codes)
+            # 4b. Top SAP Codes (Most used SAP TN codes)
             top_asp = conn.execute("""
                 SELECT code_asp AS code, COUNT(*) AS count, SUM(downtime_minutes) AS total_downtime
                 FROM interventions WHERE code_asp != '' GROUP BY code_asp ORDER BY count DESC LIMIT 10
@@ -773,7 +1194,7 @@ class IMADatabase:
 
             # 5. Downtime per Machine
             dt_per_machine = conn.execute("""
-                SELECT machine_id, group_name, SUM(downtime_minutes) AS total_downtime, COUNT(*) AS intervention_count
+                SELECT machine_id, MAX(group_name) AS group_name, SUM(downtime_minutes) AS total_downtime, COUNT(*) AS intervention_count
                 FROM interventions WHERE downtime_minutes > 0 GROUP BY machine_id ORDER BY total_downtime DESC
             """).fetchall()
 
@@ -817,7 +1238,7 @@ class IMADatabase:
         with self._conn() as conn:
             rows = conn.execute("""
                 SELECT machine_id,
-                       group_name,
+                       MAX(group_name) AS group_name,
                        SUM(downtime_minutes) AS total_downtime,
                        COUNT(*)              AS intervention_count
                 FROM interventions
@@ -832,7 +1253,7 @@ class IMADatabase:
         with self._conn() as conn:
             rows = conn.execute("""
                 SELECT machine_id,
-                       group_name,
+                       MAX(group_name) AS group_name,
                        COUNT(*) AS failure_count
                 FROM interventions
                 GROUP BY machine_id
@@ -1027,3 +1448,362 @@ class IMADatabase:
             conn.execute("DELETE FROM asp_codes")
             # We explicitly do NOT delete settings to keep admin passwords and sync paths.
         return True
+
+    # ──────────────────────────────────────────────────────────────────
+    #  MANUAL HIERARCHY MANAGEMENT (ZONE -> TYPE -> GROUP -> MACHINE)
+    # ──────────────────────────────────────────────────────────────────
+    def get_hierarchy_group_rules_map(self) -> dict[str, tuple[str, str]]:
+        """Returns {group_name_lower: (zone_name, machine_type)} for admin-defined mappings."""
+        with self._conn() as conn:
+            rows = conn.execute(
+                "SELECT zone_name, machine_type, group_name FROM hierarchy_groups"
+            ).fetchall()
+        out = {}
+        for r in rows:
+            g = str(r["group_name"] or "").strip()
+            z = str(r["zone_name"] or "").strip()
+            t = str(r["machine_type"] or "").strip()
+            if g and z and t:
+                out[g.lower()] = (z, t)
+        return out
+
+    def get_hierarchy_catalog(self) -> dict:
+        """Returns manual zones, zone-types, and group mappings stored in DB."""
+        with self._conn() as conn:
+            z_rows = [dict(r) for r in conn.execute("SELECT name, created_at FROM hierarchy_zones ORDER BY name ASC").fetchall()]
+            t_rows = [dict(r) for r in conn.execute("SELECT zone_name, type_name, created_at FROM hierarchy_types ORDER BY zone_name ASC, type_name ASC").fetchall()]
+            g_rows = [dict(r) for r in conn.execute("SELECT zone_name, machine_type, group_name, updated_at FROM hierarchy_groups ORDER BY zone_name ASC, machine_type ASC, group_name ASC").fetchall()]
+        return {
+            "zones": z_rows,
+            "types": t_rows,
+            "groups": g_rows,
+        }
+
+    def add_hierarchy_zone(self, zone_name: str) -> bool:
+        z = (zone_name or "").strip()
+        if not z:
+            return False
+        now_s = datetime.datetime.now().isoformat()
+        def _do():
+            with self._conn() as conn:
+                conn.execute(
+                    "INSERT INTO hierarchy_zones (name, created_at) VALUES (?, ?) ON CONFLICT(name) DO NOTHING",
+                    (z, now_s)
+                )
+        self._retry_write(_do)
+        return True
+
+    def rename_hierarchy_zone(self, old_name: str, new_name: str) -> bool:
+        old_z = (old_name or "").strip()
+        new_z = (new_name or "").strip()
+        if not old_z or not new_z:
+            return False
+        now_s = datetime.datetime.now().isoformat()
+        def _do():
+            with self._conn() as conn:
+                conn.execute("INSERT INTO hierarchy_zones (name, created_at) VALUES (?, ?) ON CONFLICT(name) DO NOTHING", (new_z, now_s))
+                # Move types safely avoiding unique collisions
+                old_types = [r["type_name"] for r in conn.execute("SELECT type_name FROM hierarchy_types WHERE zone_name = ?", (old_z,)).fetchall()]
+                for tp in old_types:
+                    conn.execute("INSERT INTO hierarchy_types (zone_name, type_name, created_at) VALUES (?, ?, ?) ON CONFLICT(zone_name, type_name) DO NOTHING", (new_z, tp, now_s))
+                conn.execute("DELETE FROM hierarchy_types WHERE zone_name = ?", (old_z,))
+                conn.execute("UPDATE hierarchy_groups SET zone_name = ?, updated_at = ? WHERE zone_name = ?", (new_z, now_s, old_z))
+                conn.execute("UPDATE machines SET project_name = ? WHERE project_name = ?", (new_z, old_z))
+                if old_z != new_z:
+                    conn.execute("DELETE FROM hierarchy_zones WHERE name = ?", (old_z,))
+        self._retry_write(_do)
+        return True
+
+    def delete_hierarchy_zone(self, zone_name: str) -> bool:
+        z = (zone_name or "").strip()
+        if not z:
+            return False
+        def _do():
+            with self._conn() as conn:
+                conn.execute("DELETE FROM hierarchy_groups WHERE zone_name = ?", (z,))
+                conn.execute("DELETE FROM hierarchy_types WHERE zone_name = ?", (z,))
+                conn.execute("DELETE FROM hierarchy_zones WHERE name = ?", (z,))
+        self._retry_write(_do)
+        return True
+
+    def add_hierarchy_type(self, zone_name: str, type_name: str) -> bool:
+        z = (zone_name or "").strip()
+        t = (type_name or "").strip()
+        if not z or not t:
+            return False
+        now_s = datetime.datetime.now().isoformat()
+        def _do():
+            with self._conn() as conn:
+                conn.execute("INSERT INTO hierarchy_zones (name, created_at) VALUES (?, ?) ON CONFLICT(name) DO NOTHING", (z, now_s))
+                conn.execute("INSERT INTO hierarchy_types (zone_name, type_name, created_at) VALUES (?, ?, ?) ON CONFLICT(zone_name, type_name) DO NOTHING", (z, t, now_s))
+        self._retry_write(_do)
+        return True
+
+    def rename_hierarchy_type(self, zone_name: str, old_type: str, new_type: str) -> bool:
+        z = (zone_name or "").strip()
+        old_t = (old_type or "").strip()
+        new_t = (new_type or "").strip()
+        if not z or not old_t or not new_t:
+            return False
+        now_s = datetime.datetime.now().isoformat()
+        def _do():
+            with self._conn() as conn:
+                conn.execute("INSERT INTO hierarchy_zones (name, created_at) VALUES (?, ?) ON CONFLICT(name) DO NOTHING", (z, now_s))
+                conn.execute("INSERT INTO hierarchy_types (zone_name, type_name, created_at) VALUES (?, ?, ?) ON CONFLICT(zone_name, type_name) DO NOTHING", (z, new_t, now_s))
+                conn.execute("UPDATE hierarchy_groups SET machine_type = ?, updated_at = ? WHERE zone_name = ? AND machine_type = ?", (new_t, now_s, z, old_t))
+                conn.execute("UPDATE machines SET machine_type = ? WHERE project_name = ? AND machine_type = ?", (new_t, z, old_t))
+                if old_t != new_t:
+                    conn.execute("DELETE FROM hierarchy_types WHERE zone_name = ? AND type_name = ?", (z, old_t))
+        self._retry_write(_do)
+        return True
+
+    def delete_hierarchy_type(self, zone_name: str, type_name: str) -> bool:
+        z = (zone_name or "").strip()
+        t = (type_name or "").strip()
+        if not z or not t:
+            return False
+        def _do():
+            with self._conn() as conn:
+                conn.execute("DELETE FROM hierarchy_groups WHERE zone_name = ? AND machine_type = ?", (z, t))
+                conn.execute("DELETE FROM hierarchy_types WHERE zone_name = ? AND type_name = ?", (z, t))
+        self._retry_write(_do)
+        return True
+
+    def save_hierarchy_group(self, zone_name: str, machine_type: str, group_name: str, original_group_name: str = "") -> bool:
+        """Creates or updates a Group mapping under Zone > Type and updates all matching machines."""
+        z = (zone_name or "").strip()
+        t = (machine_type or "").strip()
+        g = (group_name or "").strip()
+        orig_g = (original_group_name or "").strip()
+        if not z or not t or not g:
+            return False
+        now_s = datetime.datetime.now().isoformat()
+        def _do():
+            with self._conn() as conn:
+                conn.execute("INSERT INTO hierarchy_zones (name, created_at) VALUES (?, ?) ON CONFLICT(name) DO NOTHING", (z, now_s))
+                conn.execute("INSERT INTO hierarchy_types (zone_name, type_name, created_at) VALUES (?, ?, ?) ON CONFLICT(zone_name, type_name) DO NOTHING", (z, t, now_s))
+                if orig_g and orig_g != g:
+                    conn.execute("DELETE FROM hierarchy_groups WHERE group_name = ?", (orig_g,))
+                    conn.execute("UPDATE machines SET group_name = ?, project_name = ?, machine_type = ? WHERE group_name = ?", (g, z, t, orig_g))
+                conn.execute("""
+                    INSERT INTO hierarchy_groups (zone_name, machine_type, group_name, updated_at)
+                    VALUES (?, ?, ?, ?)
+                    ON CONFLICT(group_name) DO UPDATE SET
+                        zone_name = excluded.zone_name,
+                        machine_type = excluded.machine_type,
+                        updated_at = excluded.updated_at
+                """, (z, t, g, now_s))
+                conn.execute("UPDATE machines SET project_name = ?, machine_type = ? WHERE group_name = ?", (z, t, g))
+        self._retry_write(_do)
+        return True
+
+    def delete_hierarchy_group(self, group_name: str) -> bool:
+        g = (group_name or "").strip()
+        if not g:
+            return False
+        def _do():
+            with self._conn() as conn:
+                conn.execute("DELETE FROM hierarchy_groups WHERE group_name = ?", (g,))
+        self._retry_write(_do)
+        return True
+
+    def update_single_machine_hierarchy(self, machine_id: str, project_name: str, machine_type: str, group_name: str = "") -> bool:
+        """Admin: manually set a machine's Zone (project_name), Type (machine_type), and optionally Group."""
+        mid = (machine_id or "").strip()
+        z = (project_name or "").strip()
+        t = (machine_type or "").strip()
+        g = (group_name or "").strip()
+        if not mid or not z or not t:
+            return False
+        now_s = datetime.datetime.now().isoformat()
+        def _do():
+            with self._conn() as conn:
+                conn.execute("INSERT INTO hierarchy_zones (name, created_at) VALUES (?, ?) ON CONFLICT(name) DO NOTHING", (z, now_s))
+                conn.execute("INSERT INTO hierarchy_types (zone_name, type_name, created_at) VALUES (?, ?, ?) ON CONFLICT(zone_name, type_name) DO NOTHING", (z, t, now_s))
+                if g:
+                    conn.execute("UPDATE machines SET project_name = ?, machine_type = ?, group_name = ? WHERE machine_id = ?", (z, t, g, mid))
+                else:
+                    conn.execute("UPDATE machines SET project_name = ?, machine_type = ? WHERE machine_id = ?", (z, t, mid))
+        self._retry_write(_do)
+        return True
+
+    # ──────────────────────────────────────────────────────────────────
+    #  IN-APP WEB NOTIFICATIONS (BROADCAST TO ALL ACTIVE USERS)
+    # ──────────────────────────────────────────────────────────────────
+    def create_web_notification(
+        self,
+        title: str,
+        message: str,
+        notif_type: str = "ANOMALY",
+        severity: str = "CRITICAL",
+        machine_id: str = "",
+        group_name: str = "",
+        intervention_code: str = "",
+        link_url: str = "",
+        created_by: str = "",
+        target_user_id: Optional[int] = None,
+        target_role: str = "",
+        dedup_key: str = "",
+    ) -> int:
+        """Persists an in-app web alert (supports optional role/user targeting and dedup_key)."""
+        now_s = datetime.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+        clean_dedup = (dedup_key or "").strip()
+        holder = [0]
+        def _do():
+            with self._conn() as conn:
+                if clean_dedup:
+                    existing = conn.execute(
+                        "SELECT id FROM web_notifications WHERE dedup_key = ? LIMIT 1",
+                        (clean_dedup,),
+                    ).fetchone()
+                    if existing:
+                        holder[0] = existing["id"]
+                        return
+                cur = conn.execute("""
+                    INSERT INTO web_notifications
+                    (notif_type, title, message, severity, machine_id, group_name, intervention_code, link_url,
+                     target_user_id, target_role, dedup_key, created_by, created_at)
+                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """, (
+                    (notif_type or "ANOMALY").strip(),
+                    (title or "").strip(),
+                    (message or "").strip(),
+                    (severity or "CRITICAL").strip(),
+                    (machine_id or "").strip(),
+                    (group_name or "").strip(),
+                    (intervention_code or "").strip(),
+                    (link_url or "").strip(),
+                    int(target_user_id) if target_user_id is not None else None,
+                    (target_role or "").strip().upper(),
+                    clean_dedup,
+                    (created_by or "").strip(),
+                    now_s,
+                ))
+                holder[0] = cur.lastrowid or 0
+        self._retry_write(_do)
+        return holder[0]
+
+    def get_web_notifications_for_user(
+        self,
+        user_key: str,
+        limit: int = 25,
+        role: str = "",
+        user_id: Optional[int] = None,
+    ) -> dict:
+        """Returns recent notifications paired with per-user unread/read status and role filtering."""
+        ukey = (user_key or "anonymous").strip()
+        lim = max(1, min(int(limit or 25), 100))
+        r_up = (role or "").strip().upper()
+        with self._conn() as conn:
+            if r_up in ("OWNER", "ADMIN"):
+                rows = [dict(r) for r in conn.execute(
+                    """
+                    SELECT * FROM web_notifications
+                    WHERE COALESCE(target_role, '') != 'TECHNICIAN'
+                    ORDER BY id DESC LIMIT ?
+                    """,
+                    (lim,),
+                ).fetchall()]
+            elif r_up == "TECHNICIAN":
+                if user_id is not None:
+                    rows = [dict(r) for r in conn.execute(
+                        """
+                        SELECT * FROM web_notifications
+                        WHERE (target_user_id = ?)
+                           OR (COALESCE(target_role, '') = '' AND target_user_id IS NULL)
+                        ORDER BY id DESC LIMIT ?
+                        """,
+                        (int(user_id), lim),
+                    ).fetchall()]
+                else:
+                    rows = [dict(r) for r in conn.execute(
+                        """
+                        SELECT * FROM web_notifications
+                        WHERE COALESCE(target_role, '') = '' AND target_user_id IS NULL
+                        ORDER BY id DESC LIMIT ?
+                        """,
+                        (lim,),
+                    ).fetchall()]
+            else:
+                rows = [dict(r) for r in conn.execute(
+                    "SELECT * FROM web_notifications ORDER BY id DESC LIMIT ?", (lim,)
+                ).fetchall()]
+            read_rows = conn.execute(
+                "SELECT notification_id FROM web_notification_reads WHERE user_key = ?", (ukey,)
+            ).fetchall()
+        read_ids = {r["notification_id"] for r in read_rows}
+        unread_count = 0
+        for r in rows:
+            is_read = r["id"] in read_ids
+            r["is_read"] = is_read
+            if not is_read:
+                unread_count += 1
+        return {"notifications": rows, "unread_count": unread_count}
+
+    def mark_web_notification_read(self, notif_id: int, user_key: str) -> bool:
+        ukey = (user_key or "anonymous").strip()
+        now_s = datetime.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+        def _do():
+            with self._conn() as conn:
+                conn.execute("""
+                    INSERT INTO web_notification_reads (notification_id, user_key, read_at)
+                    VALUES (?, ?, ?)
+                    ON CONFLICT(notification_id, user_key) DO NOTHING
+                """, (int(notif_id), ukey, now_s))
+        self._retry_write(_do)
+        return True
+
+    def mark_all_web_notifications_read(self, user_key: str) -> int:
+        ukey = (user_key or "anonymous").strip()
+        now_s = datetime.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+        cnt = [0]
+        def _do():
+            with self._conn() as conn:
+                ids = [r["id"] for r in conn.execute("SELECT id FROM web_notifications").fetchall()]
+                for nid in ids:
+                    conn.execute("""
+                        INSERT INTO web_notification_reads (notification_id, user_key, read_at)
+                        VALUES (?, ?, ?)
+                        ON CONFLICT(notification_id, user_key) DO NOTHING
+                    """, (nid, ukey, now_s))
+                cnt[0] = len(ids)
+        self._retry_write(_do)
+        return cnt[0]
+
+    def delete_web_notification(self, notif_id: int) -> bool:
+        def _do():
+            with self._conn() as conn:
+                conn.execute("DELETE FROM web_notification_reads WHERE notification_id = ?", (int(notif_id),))
+                conn.execute("DELETE FROM web_notifications WHERE id = ?", (int(notif_id),))
+        self._retry_write(_do)
+        return True
+
+    # ──────────────────────────────────────────────────────────────────
+    #  SESSION TOKEN REVOCATION (LOGOUT SECURITY)
+    # ──────────────────────────────────────────────────────────────────
+    def revoke_auth_token(self, token: str):
+        tok = (token or "").strip()
+        if not tok:
+            return
+        now_s = datetime.datetime.now().isoformat()
+        def _do():
+            with self._conn() as conn:
+                conn.execute(
+                    "INSERT INTO revoked_sessions (token, revoked_at) VALUES (?, ?) ON CONFLICT(token) DO NOTHING",
+                    (tok, now_s)
+                )
+        try:
+            self._retry_write(_do)
+        except Exception:
+            pass
+
+    def is_auth_token_revoked(self, token: str) -> bool:
+        tok = (token or "").strip()
+        if not tok:
+            return True
+        try:
+            with self._conn() as conn:
+                row = conn.execute("SELECT id FROM revoked_sessions WHERE token = ?", (tok,)).fetchone()
+            return row is not None
+        except Exception:
+            return False

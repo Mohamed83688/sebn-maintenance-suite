@@ -251,6 +251,31 @@ class PassationManager:
             pass_dict["responses"] = [dict(r) for r in cur.fetchall()]
             return pass_dict
 
+    def delete_passation(self, pass_id: int) -> bool:
+        """
+        Admin / Owner only: safely deletes a passation handover and its questionnaire responses.
+        Preserves users, technician profiles, exam results, certificates, and passation questions.
+        """
+        pid = int(pass_id)
+        with self._get_conn() as conn:
+            cur = conn.cursor()
+            cur.execute("SELECT id FROM passations WHERE id = ?", (pid,))
+            if not cur.fetchone():
+                return False
+            cur.execute("DELETE FROM passation_responses WHERE passation_id = ?", (pid,))
+            cur.execute("DELETE FROM passations WHERE id = ?", (pid,))
+            conn.commit()
+
+        # Also remove any cached Excel export specifically tied to this passation ID
+        try:
+            import glob
+            for fp in glob.glob(os.path.join(self.reports_dir, f"Passation_*_{pid}.xlsx")):
+                if os.path.isfile(fp):
+                    os.remove(fp)
+        except Exception:
+            pass
+        return True
+
     def export_passation_excel(self, pass_id: int) -> Optional[str]:
         """Generates a professional Excel report for a shift handover."""
         detail = self.get_passation_detail(pass_id)

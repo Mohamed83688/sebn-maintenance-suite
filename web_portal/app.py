@@ -1,4 +1,5 @@
 import os
+import re
 import sys
 import datetime
 import time
@@ -28,6 +29,10 @@ from ima.database import IMADatabase
 from core.checklist_manager import ChecklistManager
 from core.attendance_manager import AttendanceManager
 from core.org_manager import OrgChartManager, POSITION_LEVELS, calculate_seniority
+from core.hierarchy_manager import (
+    build_hierarchy_records, build_admin_hierarchy_overview, resolve_hierarchy_selection,
+    parse_multi_param, infer_project_from_group, infer_machine_type, load_project_config
+)
 from web_portal.utils.export_helper import export_interventions_to_excel
 from web_portal.utils.email_service import send_simple_alert
 from web_portal.utils.pdf_helper import export_dashboard_pdf
@@ -216,12 +221,143 @@ def sync_pma_machines_to_ima(df=None):
 
         if machine_map:
             c = ima_db.upsert_machines(list(machine_map.values()))
+            enrich_machines_hierarchy_and_sap(machine_map)
             logger.info(f"sync_pma: successfully synced {c} machines to IMA database")
             return c
         return 0
     except Exception as e:
         logger.error(f"sync_pma: FATAL ERROR: {e}")
         return 0
+
+def enrich_machines_hierarchy_and_sap(machine_map=None):
+    """Populates project_name, machine_type, and optional SAP link on machines table, respecting manual Admin rules."""
+    try:
+        cfg_projects = load_project_config(pma_config.active_base)
+        group_rules = ima_db.get_hierarchy_group_rules_map() or {}
+        all_m = ima_db.get_all_machines()
+        sap_from_map = {}
+        if isinstance(machine_map, dict):
+            for mid, info in machine_map.items():
+                if info.get("sap_code"):
+                    sap_from_map[mid] = info["sap_code"]
+        for m in all_m:
+            mid = m.get("machine_id", "")
+            grp = str(m.get("group_name", "") or "").strip()
+            mname = m.get("machine_name", mid)
+            rule = group_rules.get(grp.lower())
+            sap_val = sap_from_map.get(mid, "")
+            if rule:
+                ima_db.update_single_machine_hierarchy(mid, rule[0], rule[1])
+                if sap_val:
+                    ima_db.link_machine_sap(mid, sap_val)
+            else:
+                proj = m.get("project_name") or infer_project_from_group(grp, config_projects=cfg_projects)
+                mtype = m.get("machine_type") or infer_machine_type(grp, mid, mname)
+                ima_db.update_machine_hierarchy(mid, project_name=proj, machine_type=mtype, sap_code=sap_val)
+    except Exception as e:
+        logger.warning(f"enrich_machines_hierarchy_and_sap warning: {e}")
+
+def sync_sap_from_excels(specific_path: Optional[str] = None, require_explicit_header: bool = True) -> tuple[int, int]:
+    """
+    Scans Excel files (dedicated SAP uploads, schedule files, and document Excel files),
+    extracts SAP codes/designations without duplicates, and links them to matching equipment.
+    Returns (codes_synced_count, linked_machines_count).
+    """
+    from ima.excel_reader import CalendrierReader
+    reader = CalendrierReader()
+    sap_dir = os.path.join(pma_config.active_base, "sap_excels")
+    os.makedirs(sap_dir, exist_ok=True)
+
+    candidate_paths = []
+    if specific_path and os.path.isfile(specific_path):
+        candidate_paths.append((specific_path, require_explicit_header))
+    else:
+        for fn in sorted(os.listdir(sap_dir)):
+            if fn.lower().endswith((".xlsx", ".xlsm", ".xls")) and not fn.startswith("~$"):
+                candidate_paths.append((os.path.join(sap_dir, fn), False))
+        for fp in pma_config.get_all_excel_paths():
+            if os.path.isfile(fp):
+                candidate_paths.append((fp, True))
+        try:
+            for doc in doc_mgr.get_all_documents(active_only=False):
+                if str(doc.get("file_type", "")).lower() in ("xlsx", "xlsm", "xls"):
+                    abs_p = doc_mgr.get_abs_path(doc["id"])
+                    if abs_p and os.path.isfile(abs_p):
+                        candidate_paths.append((abs_p, True))
+        except Exception:
+            pass
+
+    all_codes = []
+    seen = set()
+    synced_sources = set()
+    for fp, req_hdr in candidate_paths:
+        try:
+            extracted = reader.read_sap_data(fp, require_explicit_header=req_hdr)
+            if extracted:
+                synced_sources.add(os.path.basename(fp))
+            for item in extracted:
+                c = str(item.get("code") or "").strip()
+                if not c or c.upper() in seen:
+                    continue
+                seen.add(c.upper())
+                all_codes.append(item)
+        except Exception as e:
+            logger.warning(f"[SAP Sync] Failed scanning {fp}: {e}")
+
+    linked = 0
+    if all_codes:
+        # Remove stale rows from replaced source files (e.g. legacy SAP TN10 / Feuil2 entries) before upserting
+        for src_name in synced_sources:
+            ima_db.clear_sap_codes(source_file=src_name)
+        ima_db.upsert_sap_codes(all_codes)
+        # Also match by normalized machine_id / description against DB machines
+        db_machs = ima_db.get_all_machines()
+        mach_ids_up = {str(m["machine_id"]).strip().upper(): m["machine_id"] for m in db_machs if m.get("machine_id")}
+        for item in all_codes:
+            mid_raw = str(item.get("machine_id") or "").strip().upper()
+            if mid_raw and mid_raw in mach_ids_up:
+                ima_db.link_machine_sap(mach_ids_up[mid_raw], item["code"])
+                linked += 1
+        logger.info(f"[SAP Sync] Synced {len(all_codes)} unique SAP entries, linked {linked} machine(s).")
+    return len(all_codes), linked
+
+def resolve_request_hierarchy(req_args=None, pma_engine=None):
+    """Resolves 4-level hierarchy state (Project -> Type of Machine -> Groups -> Equipment) from request args."""
+    args = req_args if req_args is not None else request.args
+    records = build_hierarchy_records(ima_db, pma_engine=pma_engine, active_base=pma_config.active_base)
+
+    def _get_list_both(plural_k, singular_k):
+        raw = []
+        if hasattr(args, 'getlist'):
+            raw.extend(args.getlist(plural_k))
+            raw.extend(args.getlist(singular_k))
+        else:
+            if args.get(plural_k):
+                raw.append(args.get(plural_k))
+            if args.get(singular_k):
+                raw.append(args.get(singular_k))
+        return [v for v in parse_multi_param(raw) if str(v).strip() not in ('All', 'Tous', 'ALL')]
+
+    sel_p = _get_list_both('projects', 'project')
+    sel_t = _get_list_both('machine_types', 'machine_type')
+    sel_g = _get_list_both('groups', 'group')
+    sel_e = _get_list_both('equipments', 'equipment')
+    # Backward compatibility with legacy single 'sheet' / 'machine' query params when multi params are absent
+    if not sel_g and hasattr(args, 'get'):
+        leg_g = args.get('sheet')
+        if leg_g and str(leg_g).strip() not in ('', 'All', 'Tous'):
+            sel_g = [str(leg_g).strip()]
+    if not sel_e and hasattr(args, 'get'):
+        leg_m = args.get('machine')
+        if leg_m and str(leg_m).strip() not in ('', 'All', 'Tous'):
+            sel_e = [str(leg_m).strip()]
+    return resolve_hierarchy_selection(
+        records,
+        selected_projects=sel_p,
+        selected_types=sel_t,
+        selected_groups=sel_g,
+        selected_equipments=sel_e,
+    )
 
 # (Machine sync happens on-demand per request, not at startup)
 
@@ -262,12 +398,16 @@ def replace_pma_machines_to_ima(df=None) -> tuple[int, int]:
                             continue
                         mname = str(r.get('Machine_Name', mid)).strip()
                         grp   = str(r.get('Sheet', 'Général')).strip()
+                        sap_c = str(r.get('SAP', r.get('sap_code', '')) or '').strip()
+                        if sap_c.lower() in ('nan', 'none'):
+                            sap_c = ''
                         machine_map[mid] = {
                             "machine_id":   mid,
                             "machine_name": mname if mname and mname.lower() != 'nan' else mid,
                             "group_name":   grp   if grp   and grp.lower()   != 'nan' else "Général",
                             "location":     "",
-                            "description":  ""
+                            "description":  "",
+                            "sap_code":     sap_c
                         }
         except Exception as e:
             logger.warning(f"replace_pma: DataEngine parse step error: {e}")
@@ -285,6 +425,9 @@ def replace_pma_machines_to_ima(df=None) -> tuple[int, int]:
                             mid   = str(r.get('ID Machine', '')).strip()
                             mname = str(r.get('Nom Machine', mid)).strip()
                             grp   = str(r.get('Groupe', '')).strip()
+                            sap_c = str(r.get('SAP', '') or '').strip()
+                            if sap_c.lower() in ('nan', 'none'):
+                                sap_c = ''
                             if mid and mid.lower() not in ['nan', 'none', '']:
                                 if mid not in machine_map:
                                     machine_map[mid] = {
@@ -292,8 +435,11 @@ def replace_pma_machines_to_ima(df=None) -> tuple[int, int]:
                                         "machine_name": mname if mname and mname.lower() != 'nan' else mid,
                                         "group_name":   grp   if grp   and grp.lower()   != 'nan' else "Général",
                                         "location":     "",
-                                        "description":  ""
+                                        "description":  "",
+                                        "sap_code":     sap_c
                                     }
+                                elif sap_c and not machine_map[mid].get('sap_code'):
+                                    machine_map[mid]['sap_code'] = sap_c
                 except Exception as ex:
                     logger.warning(f"replace_pma: CalendrierReader on {p} warning: {ex}")
         except Exception as e:
@@ -304,7 +450,9 @@ def replace_pma_machines_to_ima(df=None) -> tuple[int, int]:
             logger.warning("replace_pma: zero machines found in Excel — skipping destructive sync to protect existing data")
             return (0, 0)
 
+        enrich_machines_hierarchy_and_sap(machine_map)
         upserted, deleted = ima_db.replace_machines(list(machine_map.values()))
+        sync_sap_from_excels()
         logger.info(f"replace_pma: {upserted} machines kept/updated, {deleted} machines removed from Parc Machines")
         return (upserted, deleted)
 
@@ -463,27 +611,44 @@ def ppe_is_done(sheet, raw_idx):
 # ── Context processor ─────────────────────────────────────────────────────────
 @app.context_processor
 def inject_user():
+    r = str(session.get('role', '')).upper().strip()
+    is_adm = r in ('OWNER', 'ADMIN', 'ADMINISTRATEUR', 'PROPRIETAIRE', 'PROPRIÉTAIRE')
+    is_own = r in ('OWNER', 'PROPRIETAIRE', 'PROPRIÉTAIRE')
+    just_logged_in = bool(session.pop('just_logged_in', False))
     return {
         'user':      session.get('user'),
         'role':      session.get('role'),
         'name':      session.get('name'),
         'matricule': session.get('matricule'),
-        'shift':     session.get('shift', '')
+        'shift':     session.get('shift', ''),
+        'is_admin':  is_adm,
+        'is_owner':  is_own,
+        'auth_token': session.get('auth_token', ''),
+        'just_logged_in': just_logged_in,
     }
 
-# ── Before request: Inactivity Timeout & Session Invalidation Check ──────────
+# ── Before request: Inactivity Timeout, Revocation & Session Check ────────────
 @app.before_request
 def enforce_session_security():
     if 'user' in session:
+        tok = session.get('auth_token', '')
+        # 0. Strict server-side revocation check (prevents replay / Back-button after logout)
+        if not tok or ima_db.is_auth_token_revoked(tok):
+            session.clear()
+            if request.path.startswith('/api/') or request.headers.get('X-Requested-With') == 'XMLHttpRequest':
+                return jsonify({'authenticated': False, 'error': 'Session revoked', 'redirect': url_for('login')}), 401
+            return redirect(url_for('login'))
+
         now = time.time()
         last_active = session.get('last_active')
         # 1. 60-minute idle expiration
         if last_active and (now - last_active > 3600):
             user = session.get('name', 'Unknown')
             logger.info(f"AUTH IDLE TIMEOUT: user={user}")
+            ima_db.revoke_auth_token(tok)
             session.clear()
-            if request.path.startswith('/api/'):
-                return jsonify({'error': 'Session expired', 'redirect': url_for('login')}), 401
+            if request.path.startswith('/api/') or request.headers.get('X-Requested-With') == 'XMLHttpRequest':
+                return jsonify({'authenticated': False, 'error': 'Session expired', 'redirect': url_for('login')}), 401
             flash("Session expirée par inactivité. Veuillez vous reconnecter.", "warning")
             return redirect(url_for('login'))
 
@@ -493,9 +658,10 @@ def enforce_session_security():
             if not owner_security.is_admin_session_valid(login_time):
                 user = session.get('user', 'admin')
                 logger.info(f"AUTH REVOCATION: Admin session revoked due to password reset (user={user})")
+                ima_db.revoke_auth_token(tok)
                 session.clear()
-                if request.path.startswith('/api/'):
-                    return jsonify({'error': 'Admin session revoked', 'redirect': url_for('login')}), 401
+                if request.path.startswith('/api/') or request.headers.get('X-Requested-With') == 'XMLHttpRequest':
+                    return jsonify({'authenticated': False, 'error': 'Admin session revoked', 'redirect': url_for('login')}), 401
                 flash("Votre session administrateur a été invalidée suite à une réinitialisation du mot de passe.", "warning")
                 return redirect(url_for('login'))
 
@@ -540,14 +706,20 @@ def owner_required(f):
 def admin_required(f):
     @wraps(f)
     def decorated_function(*args, **kwargs):
+        wants_json = (
+            request.path.startswith('/api/')
+            or request.is_json
+            or request.headers.get('X-Requested-With') == 'XMLHttpRequest'
+            or 'application/json' in request.headers.get('Accept', '')
+        )
         if 'user' not in session or not session.get('auth_token'):
-            if request.path.startswith('/api/'):
-                return jsonify({'error': 'Unauthorized', 'redirect': url_for('login')}), 401
+            if wants_json:
+                return jsonify({'success': False, 'error': 'Unauthorized', 'redirect': url_for('login')}), 401
             return redirect(url_for('login'))
         r = str(session.get('role', '')).upper().strip()
         if r not in ('OWNER', 'ADMIN', 'ADMINISTRATEUR', 'PROPRIETAIRE', 'PROPRIÉTAIRE'):
-            if request.path.startswith('/api/'):
-                return jsonify({'error': 'Forbidden', 'message': 'Accès refusé : Droits Administrateur requis.'}), 403
+            if wants_json:
+                return jsonify({'success': False, 'error': 'Forbidden', 'message': 'Accès refusé : Droits Administrateur requis.'}), 403
             flash("Accès refusé : Droits Administrateur requis.", "danger")
             return render_template('403.html'), 403
         return f(*args, **kwargs)
@@ -573,17 +745,18 @@ def login():
         user = user_mgr.authenticate(username, password)
         if user:
             session.clear()
-            session.permanent     = False      # Expire on browser close
-            session['user_id']    = user['id']
-            session['user']       = user['username']
-            session['username']   = user['username']
-            session['role']       = user['role']
-            session['name']       = user['name']
-            session['matricule']  = user.get('matricule') or user['username']
-            session['shift']      = user.get('shift') or 'A'
-            session['auth_token'] = uuid.uuid4().hex
-            session['login_time'] = time.time()
-            session['last_active']= time.time()
+            session.permanent       = False      # Expire on browser close
+            session['user_id']      = user['id']
+            session['user']         = user['username']
+            session['username']     = user['username']
+            session['role']         = user['role']
+            session['name']         = user['name']
+            session['matricule']    = user.get('matricule') or user['username']
+            session['shift']        = user.get('shift') or 'A'
+            session['auth_token']   = uuid.uuid4().hex
+            session['login_time']   = time.time()
+            session['last_active']  = time.time()
+            session['just_logged_in'] = True
 
             if user['role'] == 'TECHNICIAN':
                 pma_config.set_last_tech(user['name'], user.get('matricule') or '')
@@ -604,17 +777,18 @@ def login():
         if (username == creds.get('username') and password == creds.get('password')) or \
            (username == ima_creds.get('username') and password == ima_creds.get('password')):
             session.clear()
-            session.permanent     = False      # Expire on browser close
-            session['user_id']    = 1
-            session['user']       = username
-            session['username']   = username
-            session['role']       = 'ADMIN'
-            session['name']       = "Administrateur SEBN-TN"
-            session['matricule']  = "ADMIN"
-            session['shift']      = 'ALL'
-            session['auth_token'] = uuid.uuid4().hex
-            session['login_time'] = time.time()
-            session['last_active']= time.time()
+            session.permanent       = False      # Expire on browser close
+            session['user_id']      = 1
+            session['user']         = username
+            session['username']     = username
+            session['role']         = 'ADMIN'
+            session['name']         = "Administrateur SEBN-TN"
+            session['matricule']    = "ADMIN"
+            session['shift']        = 'ALL'
+            session['auth_token']   = uuid.uuid4().hex
+            session['login_time']   = time.time()
+            session['last_active']  = time.time()
+            session['just_logged_in'] = True
             logger.info(f"AUTH LOGIN SUCCESS (Fallback Admin): {username}")
             return redirect(url_for('dashboard'))
 
@@ -622,20 +796,43 @@ def login():
 
     return render_template('login.html')
 
-@app.route('/logout')
+@app.route('/logout', methods=['GET', 'POST'])
 def logout():
     user = session.get('name', 'Unknown')
-    logger.info(f"AUTH LOGOUT: {user}")
+    tok  = session.get('auth_token', '')
+    reason = request.args.get('reason', '').strip()
+    if tok:
+        ima_db.revoke_auth_token(tok)
+    logger.info(f"AUTH LOGOUT: {user} (reason={reason or 'manual'})")
     session.clear()
-    response = make_response(redirect(url_for('login')))
-    response.delete_cookie(
+    if request.method == 'POST' and (request.is_json or request.headers.get('X-Requested-With') == 'XMLHttpRequest'):
+        resp = make_response(jsonify({'success': True, 'logged_out': True, 'redirect': url_for('login', logged_out=1)}))
+    else:
+        kw = {'expired': 1} if reason == 'closed' else {'logged_out': 1}
+        resp = make_response(redirect(url_for('login', **kw)))
+    resp.delete_cookie(
         app.session_interface.get_cookie_name(app),
         path='/',
         samesite='Lax'
     )
-    response.headers['Cache-Control'] = 'no-store, no-cache, must-revalidate, max-age=0'
-    response.headers['Clear-Site-Data'] = '"cookies", "storage"'
-    return response
+    resp.headers['Cache-Control'] = 'no-store, no-cache, must-revalidate, max-age=0'
+    resp.headers['Pragma'] = 'no-cache'
+    resp.headers['Expires'] = '0'
+    resp.headers['Clear-Site-Data'] = '"cookies", "storage"'
+    return resp
+
+@app.route('/api/auth/status')
+def api_auth_status():
+    tok = session.get('auth_token', '')
+    if 'user' not in session or not tok or ima_db.is_auth_token_revoked(tok):
+        session.clear()
+        resp = make_response(jsonify({'authenticated': False, 'redirect': url_for('login', logged_out=1)}), 401)
+        resp.delete_cookie(app.session_interface.get_cookie_name(app), path='/', samesite='Lax')
+        resp.headers['Cache-Control'] = 'no-store, no-cache, must-revalidate, max-age=0'
+        return resp
+    resp = make_response(jsonify({'authenticated': True, 'user': session.get('user'), 'role': session.get('role')}))
+    resp.headers['Cache-Control'] = 'no-store, no-cache, must-revalidate, max-age=0'
+    return resp
 
 # =============================================================
 # OWNER-ONLY ADMIN RECOVERY ROUTES
@@ -743,30 +940,148 @@ def index():
         return redirect(url_for('dashboard'))
     return redirect(url_for('pma_dashboard'))
 
+@app.route('/api/filters/hierarchy')
+@login_required
+def api_filters_hierarchy():
+    hier = resolve_request_hierarchy()
+    return jsonify({
+        "has_filter": hier.get("has_filter", False),
+        "options": hier.get("options", {}),
+        "selected": hier.get("selected", {}),
+        "matched": {
+            "groups_count": len(hier["matched"]["groups"]) if hier["matched"].get("groups") is not None else None,
+            "equipments_count": len(hier["matched"]["equipments"]) if hier["matched"].get("equipments") is not None else None,
+            "groups": hier["matched"].get("groups"),
+            "equipments": hier["matched"].get("equipments")
+        }
+    })
+
+
+def _notif_user_key() -> str:
+    return str(session.get('user_id') or session.get('user') or 'guest')
+
+
+_LAST_ELIGIBILITY_SYNC_TS = 0.0
+
+
+def _maybe_sync_exam_notifications(force: bool = False):
+    global _LAST_ELIGIBILITY_SYNC_TS
+    now = time.time()
+    if not force and (now - _LAST_ELIGIBILITY_SYNC_TS) < 300:
+        return
+    try:
+        exam_mgr.sync_exam_notifications(ima_db)
+        _LAST_ELIGIBILITY_SYNC_TS = now
+    except Exception as e:
+        logger.warning(f"Exam eligibility notification sync error: {e}")
+
+
+@app.route('/api/notifications')
+@login_required
+def api_notifications():
+    try:
+        _maybe_sync_exam_notifications(force=False)
+        data = ima_db.get_web_notifications_for_user(
+            _notif_user_key(),
+            limit=30,
+            role=session.get('role', ''),
+            user_id=session.get('user_id'),
+        )
+        return jsonify({"status": "success", **data})
+    except Exception as e:
+        logger.error(f"api_notifications error: {e}")
+        return jsonify({"status": "error", "notifications": [], "unread_count": 0}), 200
+
+
+@app.route('/api/notifications/<int:notif_id>/read', methods=['POST'])
+@login_required
+def api_notification_mark_read(notif_id: int):
+    try:
+        ima_db.mark_web_notification_read(notif_id, _notif_user_key())
+        data = ima_db.get_web_notifications_for_user(
+            _notif_user_key(),
+            limit=30,
+            role=session.get('role', ''),
+            user_id=session.get('user_id'),
+        )
+        return jsonify({"status": "success", "success": True, **data})
+    except Exception as e:
+        return jsonify({"status": "error", "success": False, "message": str(e)}), 500
+
+
+@app.route('/api/notifications/read-all', methods=['POST'])
+@login_required
+def api_notifications_mark_all_read():
+    try:
+        ima_db.mark_all_web_notifications_read(_notif_user_key())
+        return jsonify({"status": "success", "success": True, "unread_count": 0})
+    except Exception as e:
+        return jsonify({"status": "error", "success": False, "message": str(e)}), 500
+
+
 @app.route('/dashboard')
 @admin_required
 def dashboard():
-    try:
-        ima_stats = ima_db.get_analytics_bundle()
-    except Exception as e:
-        logger.error(f"Dashboard analytics error: {e}")
-        ima_stats = {}
+    hier = resolve_request_hierarchy()
+    matched_groups = hier["matched"]["groups"] if hier["has_filter"] else None
+    matched_equips = hier["matched"]["equipments"] if hier["has_filter"] else None
 
-    if 'stats' in ima_stats:
-        ima_stats['open_interventions']   = ima_stats['stats']['open']
-        ima_stats['closed_interventions'] = ima_stats['stats']['closed']
-        ima_stats['total_downtime_hours'] = round(ima_stats['stats']['downtime'] / 60.0, 2)
-        ima_stats['total_interventions']  = ima_stats['stats']['total']
+    if hier["has_filter"]:
+        filtered = ima_db.get_filtered_analytics(
+            allowed_groups=matched_groups,
+            allowed_equipments=matched_equips
+        )
+        k = filtered.get('kpis', {})
+        timeline_rows = filtered.get('timeline', [])
+        ima_stats = {
+            'stats': {
+                'total': k.get('total', 0),
+                'open': k.get('open', 0),
+                'closed': k.get('closed', 0),
+                'downtime': k.get('total_downtime', 0),
+            },
+            'mttr': k.get('avg_downtime', 0),
+            'mtbf': k.get('mtbf_hours', 0),
+            'mtbf_display': k.get('mtbf_display', 'N/A'),
+            'open_interventions': k.get('open', 0),
+            'closed_interventions': k.get('closed', 0),
+            'total_downtime_hours': round((k.get('total_downtime', 0) or 0) / 60.0, 2),
+            'total_interventions': k.get('total', 0),
+            'by_machine': filtered.get('top_machines', []),
+            'by_group': [],
+            'by_month': [{'month': x.get('period', ''), 'count': x.get('count', 0)} for x in timeline_rows],
+            'monthly_trend': timeline_rows,
+            'pareto_failures': [],
+            'tech_performance': [],
+            'recent': filtered.get('interventions', [])[:20],
+            'recent_open': [i for i in filtered.get('interventions', []) if i.get('status') == 'OPEN'][:10],
+            'top_sap_equipment': filtered.get('top_sap_equipment', []),
+        }
     else:
-        ima_stats['open_interventions']   = 0
-        ima_stats['closed_interventions'] = 0
-        ima_stats['total_downtime_hours'] = 0
-        ima_stats['total_interventions']  = 0
+        try:
+            ima_stats = ima_db.get_analytics_bundle()
+        except Exception as e:
+            logger.error(f"Dashboard analytics error: {e}")
+            ima_stats = {}
+
+        if 'stats' in ima_stats:
+            ima_stats['open_interventions']   = ima_stats['stats']['open']
+            ima_stats['closed_interventions'] = ima_stats['stats']['closed']
+            ima_stats['total_downtime_hours'] = round(ima_stats['stats']['downtime'] / 60.0, 2)
+            ima_stats['total_interventions']  = ima_stats['stats']['total']
+        else:
+            ima_stats['open_interventions']   = 0
+            ima_stats['closed_interventions'] = 0
+            ima_stats['total_downtime_hours'] = 0
+            ima_stats['total_interventions']  = 0
 
     pma_engine = get_pma_engine()
-    pma_stats  = pma_engine.get_stats()
+    pma_stats  = pma_engine.get_stats(
+        allowed_groups=matched_groups,
+        allowed_equipments=matched_equips
+    )
 
-    return render_template('dashboard.html', ima=ima_stats, pma=pma_stats)
+    return render_template('dashboard.html', ima=ima_stats, pma=pma_stats, hierarchy=hier)
 
 @app.route('/analytics')
 @admin_required
@@ -778,15 +1093,21 @@ def analytics():
     status     = request.args.get('status', 'All')
     category   = request.args.get('category', 'All')
 
+    hier = resolve_request_hierarchy()
+    matched_groups = hier["matched"]["groups"] if hier["has_filter"] else None
+    matched_equips = hier["matched"]["equipments"] if hier["has_filter"] else None
+
     data = ima_db.get_filtered_analytics(
         date_from=date_from,
         date_to=date_to,
         machine_id=machine_id,
         technician=technician,
         status=status,
-        category=category
+        category=category,
+        allowed_groups=matched_groups,
+        allowed_equipments=matched_equips
     )
-    return render_template('analytics.html', data=data, filters={
+    return render_template('analytics.html', data=data, hierarchy=hier, filters={
         "date_from": date_from,
         "date_to": date_to,
         "machine": machine_id,
@@ -805,13 +1126,19 @@ def api_analytics_ima():
     status     = request.args.get('status', 'All')
     category   = request.args.get('category', 'All')
 
+    hier = resolve_request_hierarchy()
+    matched_groups = hier["matched"]["groups"] if hier["has_filter"] else None
+    matched_equips = hier["matched"]["equipments"] if hier["has_filter"] else None
+
     data = ima_db.get_filtered_analytics(
         date_from=date_from,
         date_to=date_to,
         machine_id=machine_id,
         technician=technician,
         status=status,
-        category=category
+        category=category,
+        allowed_groups=matched_groups,
+        allowed_equipments=matched_equips
     )
     return jsonify(data)
 
@@ -826,18 +1153,24 @@ def analytics_export():
     status     = request.args.get('status', 'All')
     category   = request.args.get('category', 'All')
 
+    hier = resolve_request_hierarchy()
+    matched_groups = hier["matched"]["groups"] if hier["has_filter"] else None
+    matched_equips = hier["matched"]["equipments"] if hier["has_filter"] else None
+
     data = ima_db.get_filtered_analytics(
         date_from=date_from,
         date_to=date_to,
         machine_id=machine_id,
         technician=technician,
         status=status,
-        category=category
+        category=category,
+        allowed_groups=matched_groups,
+        allowed_equipments=matched_equips
     )
     
     output = io.StringIO()
     writer = csv.writer(output, delimiter=';')
-    writer.writerow(['Code', 'Date Creation', 'Machine', 'Groupe', 'Description Panne', 'Technicien', 'Matricule', 'Debut', 'Fin', 'Duree (min)', 'Statut'])
+    writer.writerow(['Code', 'Date Creation', 'Machine', 'Groupe', 'Code SAP', 'Description Panne', 'Technicien', 'Matricule', 'Debut', 'Fin', 'Duree (min)', 'Statut'])
     
     for row in data.get('interventions', []):
         writer.writerow([
@@ -845,6 +1178,7 @@ def analytics_export():
             row.get('created_at', ''),
             row.get('machine_id', ''),
             row.get('group_name', ''),
+            row.get('sap_code', row.get('code_asp', '')),
             row.get('fault_description', ''),
             row.get('technician_name', ''),
             row.get('technician_mat', ''),
@@ -880,7 +1214,20 @@ def training():
             max_idx = idx
             mvp = t
 
-    return render_template('training.html', techs=techs, mvp=mvp, all_exams=all_exams)
+    _maybe_sync_exam_notifications(force=True)
+    resigned_list = user_mgr.get_resigned_technicians()
+    elig_all = exam_mgr.get_technician_exam_eligibility()
+    eligible_alerts = [e for e in elig_all if e["eligibility_status"] in ("ELIGIBLE", "DUE_SOON")]
+    pending_followups = [f for f in exam_mgr.get_exam_followups() if f.get("status") == "PENDING"]
+    return render_template(
+        'training.html',
+        techs=techs,
+        mvp=mvp,
+        all_exams=all_exams,
+        resigned_count=len(resigned_list),
+        eligible_alerts=eligible_alerts,
+        pending_followups_count=len(pending_followups),
+    )
 
 @app.route('/training/<matricule>')
 @login_required
@@ -902,7 +1249,8 @@ def training_profile(matricule):
             return redirect(url_for('tech_my_exams'))
 
     is_admin_or_owner = current_role in ('OWNER', 'ADMIN', 'admin')
-    return render_template('training_profile.html', profile=profile, is_admin_or_owner=is_admin_or_owner)
+    zones = user_mgr.get_available_zones()
+    return render_template('training_profile.html', profile=profile, is_admin_or_owner=is_admin_or_owner, zones=zones, today=datetime.date.today().isoformat())
 
 
 @app.route('/technician/profile/<int:user_id>')
@@ -923,7 +1271,8 @@ def technician_profile_view(user_id: int):
             return redirect(url_for('technician_my_profile'))
 
     is_admin_or_owner = current_role in ('OWNER', 'ADMIN', 'admin')
-    return render_template('training_profile.html', profile=profile, is_admin_or_owner=is_admin_or_owner)
+    zones = user_mgr.get_available_zones()
+    return render_template('training_profile.html', profile=profile, is_admin_or_owner=is_admin_or_owner, zones=zones, today=datetime.date.today().isoformat())
 
 
 @app.route('/technician/my-profile')
@@ -958,6 +1307,7 @@ def technician_profile_update(user_id: int = None, matricule: str = None):
     address = request.form.get('address', '').strip()
     hire_date = request.form.get('hire_date', '').strip()
     shift = request.form.get('shift', 'A').strip().upper()
+    zone = request.form.get('zone', '').strip()
     technician_level = request.form.get('technician_level', 'Level 0').strip()
     education_level = request.form.get('education_level', '').strip()
     diploma = request.form.get('diploma', '').strip()
@@ -987,7 +1337,8 @@ def technician_profile_update(user_id: int = None, matricule: str = None):
         name=name,
         matricule=new_matricule,
         technician_level=technician_level,
-        photo=photo_filename
+        photo=photo_filename,
+        zone=zone
     )
     flash(msg, "success" if ok else "danger")
     return redirect(url_for('technician_profile_view', user_id=target_user_id))
@@ -1027,13 +1378,64 @@ def upload_certificate(matricule):
     flash("Certificat ajouté.", "success")
     return redirect(url_for('training_profile', matricule=matricule))
 
+@app.route('/technician/profile/<int:user_id>/events/add', methods=['POST'])
+@admin_required
+def technician_add_event(user_id: int):
+    u = user_mgr.get_user_by_id(user_id)
+    if not u:
+        flash("Technicien introuvable.", "danger")
+        return redirect(url_for('training'))
+
+    ev_type  = request.form.get('type') or request.form.get('event_category') or 'FORMATION'
+    cat      = user_mgr.normalize_event_category(ev_type)
+    level    = request.form.get('exam_level', '').strip() or request.form.get('level_or_grade', '').strip()
+    title    = request.form.get('title', '').strip() or (f"{cat.replace('_', ' ').title()} {level}".strip())
+    issuer   = request.form.get('issuer', '').strip()
+    date_str = request.form.get('date', '').strip() or datetime.date.today().isoformat()
+    notes    = request.form.get('notes', '').strip()
+
+    ok, msg, _ = user_mgr.add_technician_event(
+        user_id=user_id,
+        matricule=u.get('matricule') or '',
+        event_category=cat,
+        title=title,
+        level_or_grade=level,
+        issuer=issuer,
+        event_date=date_str,
+        notes=notes,
+        created_by=session.get('name') or session.get('user') or 'Admin',
+    )
+    flash(msg, "success" if ok else "danger")
+    return redirect(url_for('technician_profile_view', user_id=user_id))
+
+
 @app.route('/training/<matricule>/exam', methods=['POST'])
 @admin_required
 def training_add_exam(matricule):
-    exam_type = request.form.get('type', 'Formation')
-    level     = request.form.get('exam_level', '')
-    date_str  = request.form.get('date', datetime.date.today().isoformat())
-    notes     = request.form.get('notes', '')
+    ev_type  = request.form.get('type') or request.form.get('event_category') or 'Formation'
+    level    = request.form.get('exam_level', '').strip() or request.form.get('level_or_grade', '').strip()
+    date_str = request.form.get('date', '').strip() or datetime.date.today().isoformat()
+    notes    = request.form.get('notes', '').strip()
+    issuer   = request.form.get('issuer', '').strip()
+    title    = request.form.get('title', '').strip()
+
+    u_prof = user_mgr.get_technician_full_profile(matricule)
+    if u_prof and u_prof.get('id'):
+        cat = user_mgr.normalize_event_category(ev_type)
+        final_title = title or notes or f"{ev_type} {level}".strip()
+        ok, msg, _ = user_mgr.add_technician_event(
+            user_id=u_prof['id'],
+            matricule=u_prof.get('matricule') or matricule,
+            event_category=cat,
+            title=final_title,
+            level_or_grade=level,
+            issuer=issuer,
+            event_date=date_str,
+            notes=notes,
+            created_by=session.get('name') or session.get('user') or 'Admin',
+        )
+        flash(msg, "success" if ok else "danger")
+        return redirect(url_for('technician_profile_view', user_id=u_prof['id']))
 
     profile = tech_db.get_profile(matricule)
     if not profile:
@@ -1044,15 +1446,213 @@ def training_add_exam(matricule):
         profile['exams'] = []
 
     profile['exams'].append({
-        "type":       exam_type,
+        "name":       title or ev_type,
+        "type":       ev_type,
         "exam_level": level,
         "date":       date_str,
         "notes":      notes,
         "year":       int(date_str[:4]) if date_str else datetime.datetime.now().year
     })
     tech_db.update_tech(profile)
-    flash(f"Événement '{exam_type}' ajouté avec succès.", "success")
+    flash(f"Événement '{ev_type}' ajouté avec succès.", "success")
     return redirect(url_for('training_profile', matricule=matricule))
+
+
+@app.route('/technician/events/<int:event_id>/delete', methods=['POST'])
+@admin_required
+def technician_delete_event(event_id: int):
+    ok, uid = user_mgr.delete_technician_event(event_id)
+    flash("Événement supprimé avec succès." if ok else "Événement introuvable.", "warning" if ok else "danger")
+    if uid:
+        return redirect(url_for('technician_profile_view', user_id=uid))
+    return redirect(url_for('training'))
+
+
+@app.route('/api/technician/events/<int:event_id>/delete', methods=['POST', 'DELETE'])
+@admin_required
+def api_technician_delete_event(event_id: int):
+    ok, uid = user_mgr.delete_technician_event(event_id)
+    if not ok:
+        return jsonify({'success': False, 'message': 'Événement introuvable.'}), 404
+    return jsonify({'success': True, 'id': event_id, 'user_id': uid, 'message': 'Événement supprimé avec succès.'})
+
+
+@app.route('/technician/exam-attempt/<int:attempt_id>/delete', methods=['POST'])
+@admin_required
+def technician_delete_exam_attempt(attempt_id: int):
+    ok, uid = user_mgr.delete_exam_attempt(attempt_id)
+    flash("Résultat d'examen supprimé avec succès." if ok else "Examen introuvable.", "warning" if ok else "danger")
+    if uid:
+        return redirect(url_for('technician_profile_view', user_id=uid))
+    return redirect(url_for('training'))
+
+
+@app.route('/api/technician/exam-attempt/<int:attempt_id>/delete', methods=['POST', 'DELETE'])
+@admin_required
+def api_technician_delete_exam_attempt(attempt_id: int):
+    ok, uid = user_mgr.delete_exam_attempt(attempt_id)
+    if not ok:
+        return jsonify({'success': False, 'message': 'Examen introuvable.'}), 404
+    return jsonify({'success': True, 'id': attempt_id, 'user_id': uid, 'message': "Résultat d'examen supprimé avec succès."})
+
+
+@app.route('/technician/legacy-exam/<int:user_id>/<int:legacy_idx>/delete', methods=['POST'])
+@admin_required
+def technician_delete_legacy_exam(user_id: int, legacy_idx: int):
+    ok, uid = user_mgr.delete_legacy_exam(user_id, legacy_idx)
+    flash("Examen archivé supprimé avec succès." if ok else "Examen introuvable.", "warning" if ok else "danger")
+    return redirect(url_for('technician_profile_view', user_id=uid or user_id))
+
+
+# ── Techniciens Démissionnés (Resigned Technicians with Zone & Seniority) ──
+
+@app.route('/technicians/resigned')
+@app.route('/training/resigned')
+@admin_required
+def resigned_technicians():
+    zone_filter = request.args.get('zone', '').strip()
+    search = request.args.get('q', '').strip()
+    resigned = user_mgr.get_resigned_technicians(zone_filter=zone_filter, search=search)
+    all_resigned = user_mgr.get_resigned_technicians() if (zone_filter or search) else resigned
+    active_techs = user_mgr.get_active_technicians_for_resignation()
+    zones = user_mgr.get_available_zones()
+
+    # Merge any zones present on resigned technicians into filter dropdown
+    seen_z = {z.lower() for z in zones}
+    for r in all_resigned:
+        rz = (r.get('zone') or '').strip()
+        if rz and rz != 'Non assignée' and rz.lower() not in seen_z:
+            seen_z.add(rz.lower())
+            zones.append(rz)
+    zones.sort(key=lambda x: x.lower())
+
+    total_days_list = [
+        r['seniority']['total_days']
+        for r in resigned
+        if r.get('seniority') and r['seniority'].get('total_days', 0) > 0
+    ]
+    avg_seniority_years = round((sum(total_days_list) / len(total_days_list)) / 365.25, 1) if total_days_list else 0.0
+    impacted_zones = len({r.get('zone') for r in resigned if r.get('zone') and r.get('zone') != 'Non assignée'})
+
+    return render_template(
+        'resigned_technicians.html',
+        resigned=resigned,
+        total_resigned=len(all_resigned),
+        active_technicians=active_techs,
+        zones=zones,
+        zone_filter=zone_filter,
+        search=search,
+        avg_seniority_years=avg_seniority_years,
+        impacted_zones=impacted_zones,
+        today=datetime.date.today().isoformat(),
+    )
+
+
+@app.route('/technicians/resigned/mark', methods=['POST'])
+@admin_required
+def technician_mark_resigned():
+    raw_uid = request.form.get('user_id', '').strip()
+    if not raw_uid.isdigit():
+        flash("Veuillez sélectionner un technicien valide.", "danger")
+        return redirect(url_for('resigned_technicians'))
+    uid = int(raw_uid)
+    resign_date = request.form.get('resignation_date', '').strip()
+    resign_reason = request.form.get('resignation_reason', '').strip()
+    zone = request.form.get('zone', '').strip()
+    next_target = request.form.get('next', '').strip()
+
+    ok, msg = user_mgr.mark_technician_resigned(
+        user_id=uid,
+        resignation_date=resign_date,
+        resignation_reason=resign_reason,
+        zone=zone,
+    )
+    flash(msg, "success" if ok else "danger")
+    if next_target == 'profile':
+        return redirect(url_for('technician_profile_view', user_id=uid))
+    if next_target == 'users' and session.get('role') == 'OWNER':
+        return redirect(url_for('admin_users'))
+    return redirect(url_for('resigned_technicians'))
+
+
+@app.route('/technicians/resigned/add', methods=['POST'])
+@admin_required
+def technician_add_resigned():
+    name = request.form.get('name', '').strip()
+    matricule = request.form.get('matricule', '').strip()
+    zone = request.form.get('zone', '').strip()
+    hire_date = request.form.get('hire_date', '').strip()
+    resignation_date = request.form.get('resignation_date', '').strip()
+    resignation_reason = request.form.get('resignation_reason', '').strip()
+    shift = request.form.get('shift', 'A').strip().upper()
+    technician_level = request.form.get('technician_level', 'Level 0').strip()
+
+    ok, msg, _ = user_mgr.create_resigned_technician(
+        name=name,
+        matricule=matricule,
+        zone=zone,
+        hire_date=hire_date,
+        resignation_date=resignation_date,
+        resignation_reason=resignation_reason,
+        shift=shift,
+        technician_level=technician_level,
+    )
+    flash(msg, "success" if ok else "danger")
+    return redirect(url_for('resigned_technicians'))
+
+
+@app.route('/technicians/resigned/<int:user_id>/restore', methods=['POST'])
+@admin_required
+def technician_restore_resigned(user_id: int):
+    next_target = request.form.get('next', '').strip()
+    ok, msg = user_mgr.reactivate_technician(user_id)
+    flash(msg, "success" if ok else "danger")
+    if next_target == 'profile':
+        return redirect(url_for('technician_profile_view', user_id=user_id))
+    return redirect(url_for('resigned_technicians'))
+
+
+@app.route('/technicians/resigned/<int:user_id>/delete', methods=['POST'])
+@admin_required
+def technician_delete_resigned(user_id: int):
+    target = user_mgr.get_user_by_id(user_id)
+    if not target:
+        flash("Technicien introuvable.", "danger")
+        return redirect(url_for('resigned_technicians'))
+    if str(target.get('employment_status') or 'ACTIVE').upper() != 'RESIGNED':
+        flash("Seuls les techniciens marqués comme démissionnés peuvent être supprimés depuis cette vue.", "danger")
+        return redirect(url_for('resigned_technicians'))
+    ok, msg = user_mgr.delete_user(user_id)
+    flash(msg, "warning" if ok else "danger")
+    return redirect(url_for('resigned_technicians'))
+
+
+@app.route('/api/technicians/resigned', methods=['GET'])
+@admin_required
+def api_resigned_technicians():
+    zone_filter = request.args.get('zone', '').strip()
+    search = request.args.get('q', '').strip()
+    items = user_mgr.get_resigned_technicians(zone_filter=zone_filter, search=search)
+    return jsonify({
+        'success': True,
+        'count': len(items),
+        'technicians': [
+            {
+                'id': r['id'],
+                'name': r['name'],
+                'matricule': r.get('matricule') or '',
+                'shift': r.get('shift') or '',
+                'technician_level': r.get('technician_level') or 'Level 0',
+                'zone': r.get('zone') or 'Non assignée',
+                'hire_date': r.get('hire_date') or '',
+                'resignation_date': r.get('resignation_date') or '',
+                'resignation_reason': r.get('resignation_reason') or '',
+                'anciennete': r.get('seniority', {}).get('text_fr', 'Non renseignée'),
+                'seniority': r.get('seniority', {}),
+            }
+            for r in items
+        ],
+    })
 
 
 # ── Formation & Exam System Routes ──────────────────────────────────────────
@@ -1083,9 +1683,22 @@ def tech_my_exams():
         """, (u['id'],))
         attempts = [dict(r) for r in cur.fetchall()]
 
+    _maybe_sync_exam_notifications(force=True)
     card = exam_mgr.get_technician_card_details(u['id'])
-    
-    return render_template('tech_exams.html', user=u, exams=all_exams, attempts=attempts, card=card, progression=progression)
+    elig_all = exam_mgr.get_technician_exam_eligibility()
+    my_eligibility = next((e for e in elig_all if e['user_id'] == u['id']), None)
+    my_followups = [f for f in exam_mgr.get_exam_followups() if f['user_id'] == u['id'] and f.get('status') != 'COMPLETED']
+
+    return render_template(
+        'tech_exams.html',
+        user=u,
+        exams=all_exams,
+        attempts=attempts,
+        card=card,
+        progression=progression,
+        my_eligibility=my_eligibility,
+        my_followups=my_followups,
+    )
 
 
 @app.route('/training/exams')
@@ -1103,13 +1716,14 @@ def exam_import():
     if file and file.filename:
         fname = file.filename.lower()
         lvl = None
-        if "25%" in fname or "level 1" in fname or "level1" in fname: lvl = "Level 1"
-        elif "50%" in fname or "level 2" in fname or "level2" in fname: lvl = "Level 2"
+        if "level 5" in fname or "level5" in fname or "formateur" in fname: lvl = "Level 5"
+        elif "100%" in fname or "level 4" in fname or "level4" in fname or "expert" in fname: lvl = "Level 4"
         elif "75%" in fname or "level 3" in fname or "level3" in fname: lvl = "Level 3"
-        elif "100%" in fname or "level 4" in fname or "level4" in fname: lvl = "Level 4"
+        elif "50%" in fname or "level 2" in fname or "level2" in fname: lvl = "Level 2"
+        elif "25%" in fname or "level 1" in fname or "level1" in fname: lvl = "Level 1"
         
         if not lvl:
-            flash("Nom du fichier incorrect. Il doit contenir Level 1, 2, 3 ou 4 (ou 25%, 50%, 75%, 100%).", "danger")
+            flash("Nom du fichier incorrect. Il doit contenir Level 1, 2, 3, 4 ou 5 (ou 25%, 50%, 75%, 100%).", "danger")
             return redirect(url_for('training_exams'))
 
         temp_path = os.path.join(pma_config.dirs["archives"], f"temp_{secrets.token_hex(4)}.docx")
@@ -1118,8 +1732,8 @@ def exam_import():
         
         try:
             questions = exam_mgr.parse_docx_exam(temp_path, output_images_dir=EXAM_IMAGES_DIR)
-            levels_pct = {"Level 1": 25, "Level 2": 50, "Level 3": 75, "Level 4": 100,
-                          "LEVEL 25%": 25, "LEVEL 50%": 50, "LEVEL 75%": 75, "LEVEL 100%": 100}
+            levels_pct = {"Level 1": 20, "Level 2": 40, "Level 3": 60, "Level 4": 80, "Level 5": 100,
+                          "LEVEL 25%": 20, "LEVEL 50%": 40, "LEVEL 75%": 60, "LEVEL 100%": 80}
             
             exam_id = exam_mgr.create_exam_with_questions(
                 title=f"Test {lvl}",
@@ -1204,7 +1818,12 @@ def training_results():
 def training_cards():
     with exam_mgr._get_conn() as conn:
         cur = conn.cursor()
-        cur.execute("SELECT id FROM users WHERE role = 'TECHNICIAN' ORDER BY name ASC")
+        cur.execute("""
+            SELECT id FROM users
+            WHERE role = 'TECHNICIAN'
+              AND COALESCE(employment_status, 'ACTIVE') != 'RESIGNED'
+            ORDER BY name ASC
+        """)
         tech_ids = [r['id'] for r in cur.fetchall()]
         
     techs = []
@@ -1462,7 +2081,67 @@ def exam_submit(attempt_id: int):
             except Exception:
                 pass
 
-    exam_mgr.submit_exam_attempt(attempt_id)
+    res_status = exam_mgr.submit_exam_attempt(attempt_id)
+    followup = exam_mgr.get_followup_for_attempt(attempt_id)
+    if followup and u:
+        pct_val = followup.get('percentage', 0)
+        ex_title = followup.get('exam_title', 'Examen')
+        if followup.get('rate_outcome') == 'TRAINING_REQUIRED':
+            ima_db.create_web_notification(
+                notif_type="EXAM_FOLLOWUP",
+                title=f"Formation requise : {u['name']} ({pct_val}%)",
+                message=(
+                    f"{u['name']} a obtenu {pct_val}% à l'examen « {ex_title} ». "
+                    f"Une formation obligatoire et un repassage ultérieur doivent être planifiés."
+                ),
+                severity="CRITICAL",
+                link_url=url_for('exam_result_view', attempt_id=attempt_id),
+                created_by="Évaluation Examen",
+                target_role="ADMIN",
+                dedup_key=f"FOLLOWUP_ADMIN_{attempt_id}",
+            )
+            ima_db.create_web_notification(
+                notif_type="EXAM_FOLLOWUP",
+                title=f"Formation requise suite à l'examen ({pct_val}%)",
+                message=(
+                    f"Votre score ({pct_val}%) à « {ex_title} » nécessite une formation avant de repasser l'examen. "
+                    f"Un administrateur va planifier votre session."
+                ),
+                severity="WARNING",
+                link_url=url_for('exam_result_view', attempt_id=attempt_id),
+                created_by="Évaluation Examen",
+                target_user_id=u['id'],
+                target_role="TECHNICIAN",
+                dedup_key=f"FOLLOWUP_TECH_{attempt_id}",
+            )
+        else:
+            ima_db.create_web_notification(
+                notif_type="EXAM_FOLLOWUP",
+                title=f"Rattrapage requis : {u['name']} ({pct_val}%)",
+                message=(
+                    f"{u['name']} a obtenu {pct_val}% à l'examen « {ex_title} ». "
+                    f"Veuillez choisir une nouvelle date de repassage."
+                ),
+                severity="WARNING",
+                link_url=url_for('exam_result_view', attempt_id=attempt_id),
+                created_by="Évaluation Examen",
+                target_role="ADMIN",
+                dedup_key=f"FOLLOWUP_ADMIN_{attempt_id}",
+            )
+            ima_db.create_web_notification(
+                notif_type="EXAM_FOLLOWUP",
+                title=f"Repassage requis ({pct_val}%)",
+                message=(
+                    f"Votre score ({pct_val}%) à « {ex_title} » nécessite un repassage. "
+                    f"L'administrateur va fixer la date."
+                ),
+                severity="WARNING",
+                link_url=url_for('exam_result_view', attempt_id=attempt_id),
+                created_by="Évaluation Examen",
+                target_user_id=u['id'],
+                target_role="TECHNICIAN",
+                dedup_key=f"FOLLOWUP_TECH_{attempt_id}",
+            )
     flash("Examen soumis et corrigé avec succès.", "success")
     return redirect(url_for('exam_result_view', attempt_id=attempt_id))
 
@@ -1492,7 +2171,111 @@ def exam_result_view(attempt_id: int):
     except Exception:
         review = []
 
-    return render_template('exam_result.html', attempt=attempt, exam=exam, tech=u, review=review)
+    policy = exam_mgr.get_exam_policy()
+    followup = exam_mgr.get_followup_for_attempt(attempt_id)
+
+    return render_template(
+        'exam_result.html',
+        attempt=attempt,
+        exam=exam,
+        tech=u,
+        review=review,
+        policy=policy,
+        followup=followup,
+        today=datetime.date.today().isoformat(),
+    )
+
+
+@app.route('/admin/exam/policy', methods=['POST'])
+@admin_required
+def admin_exam_policy_save():
+    updates = {
+        'pass_threshold_pct': request.form.get('pass_threshold_pct'),
+        'retake_min_pct': request.form.get('retake_min_pct'),
+        'delay_0_to_1_months': request.form.get('delay_0_to_1_months'),
+        'delay_1_to_2_months': request.form.get('delay_1_to_2_months'),
+        'delay_2_to_3_months': request.form.get('delay_2_to_3_months'),
+        'delay_3_to_4_months': request.form.get('delay_3_to_4_months'),
+        'delay_4_to_5_months': request.form.get('delay_4_to_5_months'),
+    }
+    sync_exams = request.form.get('sync_exams', '1') == '1'
+    ok, msg = exam_mgr.save_exam_policy(updates, sync_exams_passing_score=sync_exams)
+    if ok:
+        _maybe_sync_exam_notifications(force=True)
+    flash(msg, "success" if ok else "danger")
+    next_target = request.form.get('next', '').strip()
+    if next_target == 'followups':
+        return redirect(url_for('training_followups'))
+    return redirect(url_for('admin') + '#exams')
+
+
+@app.route('/training/followups')
+@admin_required
+def training_followups():
+    _maybe_sync_exam_notifications(force=True)
+    policy = exam_mgr.get_exam_policy()
+    eligibility = exam_mgr.get_technician_exam_eligibility()
+    followups = exam_mgr.get_exam_followups()
+    all_exams = exam_mgr.get_all_exams(role='ADMIN')
+    return render_template(
+        'training_followups.html',
+        policy=policy,
+        eligibility=eligibility,
+        followups=followups,
+        all_exams=all_exams,
+        today=datetime.date.today().isoformat(),
+    )
+
+
+@app.route('/training/followups/<int:followup_id>/schedule', methods=['POST'])
+@admin_required
+def training_followup_schedule(followup_id: int):
+    retake_date = request.form.get('retake_date', '').strip()
+    training_title = request.form.get('training_title', '').strip()
+    training_date = request.form.get('training_date', '').strip()
+    admin_notes = request.form.get('admin_notes', '').strip()
+    decided_by = session.get('name') or session.get('username') or 'Admin'
+
+    ok, msg, rec = exam_mgr.schedule_exam_followup(
+        followup_id=followup_id,
+        retake_date=retake_date,
+        training_title=training_title,
+        training_date=training_date,
+        admin_notes=admin_notes,
+        decided_by=decided_by,
+    )
+    if ok and rec:
+        if rec.get('rate_outcome') == 'TRAINING_REQUIRED':
+            t_msg = f"Formation planifiée : {rec.get('training_title') or 'Formation'} ({rec.get('training_date') or 'à définir'}). Repassage examen prévu le {rec.get('retake_date') or 'à définir'}."
+        else:
+            t_msg = f"Nouvelle date de repassage fixée au {rec.get('retake_date')} pour l'examen « {rec.get('exam_title')} »."
+        ima_db.create_web_notification(
+            notif_type="EXAM_FOLLOWUP",
+            title=f"Planification Examen : {rec.get('exam_title')}",
+            message=t_msg,
+            severity="INFO",
+            link_url="/training/my-exams",
+            created_by=decided_by,
+            target_user_id=rec.get('user_id'),
+            target_role="TECHNICIAN",
+            dedup_key=f"FOLLOWUP_SCHED_{followup_id}_{rec.get('retake_date')}_{rec.get('training_date')}",
+        )
+    flash(msg, "success" if ok else "danger")
+    if request.form.get('next') == 'result' and rec:
+        return redirect(url_for('exam_result_view', attempt_id=rec['attempt_id']))
+    return redirect(url_for('training_followups'))
+
+
+@app.route('/api/training/eligibility', methods=['GET'])
+@admin_required
+def api_training_eligibility():
+    _maybe_sync_exam_notifications(force=True)
+    return jsonify({
+        'success': True,
+        'policy': exam_mgr.get_exam_policy(),
+        'eligibility': exam_mgr.get_technician_exam_eligibility(),
+        'followups': exam_mgr.get_exam_followups(),
+    })
 
 
 # ── ADMIN EXAM MANAGEMENT ROUTES ─────────────────────────────────────────────
@@ -1536,8 +2319,8 @@ def admin_exam_create():
     """Create a blank draft exam."""
     title  = request.form.get('title', '').strip()
     level  = exam_mgr.normalize_level(request.form.get('technician_level', 'Level 1'))
-    pct_map = {'Level 1': 25, 'Level 2': 50, 'Level 3': 75, 'Level 4': 100,
-               'LEVEL 25%': 25, 'LEVEL 50%': 50, 'LEVEL 75%': 75, 'LEVEL 100%': 100}
+    pct_map = {'Level 1': 20, 'Level 2': 40, 'Level 3': 60, 'Level 4': 80, 'Level 5': 100,
+               'LEVEL 25%': 20, 'LEVEL 50%': 40, 'LEVEL 75%': 60, 'LEVEL 100%': 80}
     pct = pct_map.get(level, 25)
     if not title:
         flash("Un titre est requis pour créer un examen.", "danger")
@@ -1773,8 +2556,8 @@ def admin_exam_import_docx():
         return redirect(url_for('admin') + '#exams')
 
     level = exam_mgr.normalize_level(request.form.get('technician_level', 'Level 1'))
-    pct_map = {'Level 1': 25, 'Level 2': 50, 'Level 3': 75, 'Level 4': 100,
-               'LEVEL 25%': 25, 'LEVEL 50%': 50, 'LEVEL 75%': 75, 'LEVEL 100%': 100}
+    pct_map = {'Level 1': 20, 'Level 2': 40, 'Level 3': 60, 'Level 4': 80, 'Level 5': 100,
+               'LEVEL 25%': 20, 'LEVEL 50%': 40, 'LEVEL 75%': 60, 'LEVEL 100%': 80}
     pct = pct_map.get(level, 25)
     title = request.form.get('title', '').strip() or f.filename.replace('.docx', '')
 
@@ -1934,6 +2717,7 @@ def admin_users_create():
     username = request.form.get('username', '').strip()
     password = request.form.get('password', '')
     matricule = request.form.get('matricule', '').strip()
+    email = request.form.get('email', '').strip()
     role = request.form.get('role', 'TECHNICIAN').strip()
     shift = request.form.get('shift', 'A').strip()
     technician_level = request.form.get('technician_level', '').strip() or None
@@ -1941,7 +2725,7 @@ def admin_users_create():
     ok, msg, _ = user_mgr.create_user(
         name=name, username=username, password=password,
         role=role, matricule=matricule, shift=shift,
-        technician_level=technician_level
+        technician_level=technician_level, email=email
     )
     flash(msg, "success" if ok else "danger")
     return redirect(url_for('admin_users'))
@@ -1952,6 +2736,7 @@ def admin_users_edit(user_id: int):
     name = request.form.get('name', '').strip()
     username = request.form.get('username', '').strip()
     matricule = request.form.get('matricule', '').strip()
+    email = request.form.get('email', '').strip()
     role = request.form.get('role', 'TECHNICIAN').strip()
     shift = request.form.get('shift', 'A').strip()
     # NOTE: technician_level is intentionally NOT read from the edit form.
@@ -1960,7 +2745,7 @@ def admin_users_edit(user_id: int):
 
     ok, msg = user_mgr.update_user(
         user_id=user_id, name=name, username=username,
-        role=role, matricule=matricule, shift=shift
+        role=role, matricule=matricule, shift=shift, email=email
     )
     flash(msg, "success" if ok else "danger")
     return redirect(url_for('admin_users'))
@@ -2225,6 +3010,33 @@ def passation_export(pass_id: int):
     flash("Erreur lors de la génération du rapport Excel de passation.", "danger")
     return redirect(url_for('passation_dashboard'))
 
+@app.route('/passation/<int:pass_id>/delete', methods=['POST'])
+@admin_required
+def passation_delete(pass_id: int):
+    is_ajax = (
+        request.is_json
+        or request.headers.get('X-Requested-With') == 'XMLHttpRequest'
+        or 'application/json' in request.headers.get('Accept', '')
+    )
+    ok = passation_mgr.delete_passation(pass_id)
+    if is_ajax:
+        if not ok:
+            return jsonify({'success': False, 'message': f"Passation #{pass_id} introuvable."}), 404
+        return jsonify({'success': True, 'id': pass_id, 'message': f"Passation #{pass_id} supprimée avec succès."})
+    if ok:
+        flash(f"Passation #{pass_id} supprimée avec succès.", "success")
+    else:
+        flash(f"Passation #{pass_id} introuvable.", "warning")
+    return redirect(url_for('passation_dashboard'))
+
+@app.route('/api/passation/<int:pass_id>/delete', methods=['POST', 'DELETE'])
+@admin_required
+def api_passation_delete(pass_id: int):
+    ok = passation_mgr.delete_passation(pass_id)
+    if not ok:
+        return jsonify({'success': False, 'message': f"Passation #{pass_id} introuvable."}), 404
+    return jsonify({'success': True, 'id': pass_id, 'message': f"Passation #{pass_id} supprimée avec succès."})
+
 @app.route('/passation/questions')
 @admin_required
 def passation_questions():
@@ -2279,7 +3091,19 @@ def passation_question_toggle(qid: int):
 def admin():
     excel_path     = pma_config.get_last_excel_path()
     schedule_files = pma_config.list_schedule_files()
-    asp_codes      = ima_db.get_asp_codes_enriched()
+    sap_codes      = ima_db.get_sap_codes_enriched()
+    if not sap_codes and pma_config.get_all_excel_paths():
+        try:
+            sync_sap_from_excels()
+            sap_codes = ima_db.get_sap_codes_enriched()
+        except Exception:
+            pass
+    asp_codes      = sap_codes
+    sap_dir        = os.path.join(pma_config.active_base, "sap_excels")
+    sap_excel_files = sorted([
+        fn for fn in os.listdir(sap_dir)
+        if fn.lower().endswith((".xlsx", ".xlsm", ".xls")) and not fn.startswith("~$")
+    ]) if os.path.isdir(sap_dir) else []
     all_techs      = tech_db.get_dashboard_summary()
     shift_config   = pma_config.get_shift_passwords()
     email_config   = pma_config.load_json(os.path.join(pma_config.active_base, "email_config.json"))
@@ -2303,8 +3127,12 @@ def admin():
     signatures.reverse()
 
     # Exam management data for admin panel
+    _maybe_sync_exam_notifications(force=True)
     all_exams_admin = exam_mgr.get_all_exams(role='ADMIN')
     technicians_for_override = exam_mgr.get_all_technicians_for_override()
+    exam_policy = exam_mgr.get_exam_policy()
+    exam_eligibility = exam_mgr.get_technician_exam_eligibility()
+    exam_followups = exam_mgr.get_exam_followups()
 
     # Build technicians list for the Techniciens panel (name, matricule, shift)
     technicians = tech_db.get_dashboard_summary()
@@ -2324,6 +3152,7 @@ def admin():
         excel_path=excel_path,
         schedule_files=schedule_files,
         asp_codes=asp_codes,
+        sap_excel_files=sap_excel_files,
         all_techs=all_techs,
         technicians=technicians,
         ppe_templates=ppe_templates,
@@ -2335,6 +3164,10 @@ def admin():
         signatures=signatures,
         all_exams_admin=all_exams_admin,
         technicians_for_override=technicians_for_override,
+        exam_policy=exam_policy,
+        exam_eligibility=exam_eligibility,
+        exam_followups=exam_followups,
+        today=datetime.date.today().isoformat(),
         attendance_stats=attendance_stats,
         attendance_records=attendance_records,
         leave_records=leave_records,
@@ -2348,7 +3181,9 @@ def admin():
         org_levels=POSITION_LEVELS,
         org_history=org_mgr.get_assignment_history(limit=50),
         org_groups_teams=org_mgr.get_groups_and_teams(),
-        admin_docs=doc_mgr.get_all_documents(active_only=False)
+        admin_docs=doc_mgr.get_all_documents(active_only=False),
+        hierarchy_overview=build_admin_hierarchy_overview(ima_db, get_pma_engine(), pma_config.active_base),
+        all_machines=ima_db.get_all_machines()
     )
 
 @app.route('/admin/credentials', methods=['POST'])
@@ -2393,23 +3228,23 @@ def admin_email():
 def admin_asp_add():
     c = request.form.get('code', '').strip()
     d = request.form.get('description', '').strip()
+    m = request.form.get('machine_id', '').strip()
     if c and d:
-        ima_db.upsert_asp_codes([{"code": c, "description": d}])
-        flash("Code ASP ajouté.", "success")
+        ima_db.add_sap_code(c, d, machine_id=m, source_file='Manuel')
+        flash("Code SAP ajouté.", "success")
     else:
-        flash("Code et description requis.", "danger")
-    return redirect(url_for('admin'))
+        flash("Code SAP et description requis.", "danger")
+    return redirect(url_for('admin') + '#sap')
 
 @app.route('/admin/asp-code/<code>/delete', methods=['POST'])
 @admin_required
 def admin_asp_delete(code):
     try:
-        with ima_db._conn() as conn:
-            conn.execute("DELETE FROM asp_codes WHERE code = ?", (code,))
-        flash(f"Code ASP '{code}' supprimé.", "success")
+        ima_db.delete_sap_code(code)
+        flash(f"Code SAP '{code}' supprimé.", "success")
     except Exception as e:
         flash(f"Erreur lors de la suppression : {e}", "danger")
-    return redirect(url_for('admin'))
+    return redirect(url_for('admin') + '#sap')
 
 @app.route('/admin/ppe-template', methods=['POST'])
 @admin_required
@@ -3086,13 +3921,25 @@ def interventions():
     page        = max(1, int(request.args.get('page', 1)))
     per_page    = 25
 
+    hier = resolve_request_hierarchy()
+    matched_groups = set(hier["matched"]["groups"]) if hier["has_filter"] and hier["matched"].get("groups") is not None else None
+    matched_equips = set(hier["matched"]["equipments"]) if hier["has_filter"] and hier["matched"].get("equipments") is not None else None
+
     ints = ima_db.get_all_interventions(status if status != 'All' else None)
+
+    if hier["has_filter"]:
+        ints = [
+            i for i in ints
+            if (matched_equips is not None and str(i.get('machine_id', '')).strip() in matched_equips)
+            or (matched_groups is not None and str(i.get('group_name', '')).strip() in matched_groups)
+        ]
 
     if search:
         ints = [i for i in ints if
                 search in str(i.get('code', '')).lower() or
                 search in str(i.get('machine_id', '')).lower() or
                 search in str(i.get('machine_name', '')).lower() or
+                search in str(i.get('code_asp', '')).lower() or
                 search in str(i.get('fault_description', '')).lower() or
                 search in str(i.get('technician_name', '')).lower()]
 
@@ -3110,6 +3957,7 @@ def interventions():
     return render_template(
         'interventions.html',
         interventions=paged_ints,
+        hierarchy=hier,
         current_status=status, current_search=search,
         date_from=date_from, date_to=date_to,
         page=page, total_pages=total_pages, total=total
@@ -3122,6 +3970,17 @@ def intervention_form():
         machine_id   = request.form.get('machine_id', '').strip()
         group_name   = request.form.get('group_name', '').strip()
         machine_name = request.form.get('machine_name', machine_id).strip()
+        sap_val      = (request.form.get('sap_code') or request.form.get('asp_code') or '').strip()
+
+        m_info = next(
+            (m for m in ima_db.get_all_machines() if str(m.get('machine_id', '')).strip() == machine_id),
+            {}
+        )
+        if m_info:
+            if not group_name:
+                group_name = m_info.get('group_name', '')
+            if not machine_name or machine_name == machine_id:
+                machine_name = m_info.get('machine_name') or machine_id
 
         data = {
             'machine_id':        machine_id,
@@ -3129,7 +3988,7 @@ def intervention_form():
             'group_name':        group_name,
             'fault_description': request.form.get('fault_description', '').strip(),
             'fault_type':        request.form.get('fault_type', ''),
-            'code_asp':          request.form.get('asp_code', ''),
+            'code_asp':          sap_val,
             'technician_name':   request.form.get('technician_name', '').strip(),
             'technician_mat':    request.form.get('technician_mat', '').strip(),
             'start_time':        request.form.get('start_time') or datetime.datetime.now().strftime('%Y-%m-%dT%H:%M'),
@@ -3140,7 +3999,8 @@ def intervention_form():
         }
 
         # Technicians can only create under their own name
-        if session.get('role') != 'admin':
+        role_upper = str(session.get('role', '')).strip().upper()
+        if role_upper not in ('ADMIN', 'OWNER'):
             data['technician_name'] = session.get('name', '')
             data['technician_mat']  = session.get('matricule', '')
 
@@ -3160,14 +4020,36 @@ def intervention_form():
             dt = calc_downtime(data['start_time'], end_time)
             ima_db.close_intervention(code, end_time, dt, data.get('remarks', ''))
 
-        # ── Notification Email immédiate au Team Leader (Asynchrone) ───────────────
+        # ── 1. Notification Web diffusée à TOUS les utilisateurs ─────────────────
+        try:
+            decl_name = data.get('technician_name') or session.get('name') or 'Technicien'
+            fault_lbl = data.get('fault_type') or 'Intervention'
+            ima_db.create_web_notification(
+                title=f"🔧 Intervention Démarrée : {machine_id} ({fault_lbl})",
+                message=f"[{group_name or 'Général'}] {data.get('fault_description', '')}",
+                notif_type="INTERVENTION",
+                severity="HIGH",
+                machine_id=machine_id,
+                group_name=group_name or "",
+                intervention_code=code or "",
+                link_url=url_for('intervention_detail', code=code) if code else url_for('interventions'),
+                created_by=decl_name,
+            )
+        except Exception as _wn_err:
+            logger.warning(f"Failed to create intervention web notification: {_wn_err}")
+
+        # ── 2. Notification Email immédiate à TOUS les utilisateurs & Team Leaders ─
         try:
             from web_portal.utils.email_service import notify_intervention_started_async
-            notify_intervention_started_async(data, code, pma_config.active_base, request.host_url)
+            all_user_emails = user_mgr.get_all_active_user_emails()
+            notify_intervention_started_async(
+                data, code, pma_config.active_base,
+                base_url=request.host_url, user_emails=all_user_emails
+            )
         except Exception as _mail_err:
             logger.warning(f"Failed to dispatch intervention email: {_mail_err}")
 
-        flash(f"Intervention {code} créée avec succès.", "success")
+        flash(f"Intervention {code} créée avec succès et alerte diffusée (Web + Email).", "success")
         return redirect(url_for('intervention_detail', code=code))
 
     # --- Multi-layer machine loading — always shows machines no matter what ---
@@ -3284,11 +4166,12 @@ def intervention_edit(code):
         return redirect(url_for('interventions'))
 
     if request.method == 'POST':
+        sap_val = (request.form.get('sap_code') or request.form.get('asp_code') or inv.get('code_asp', '')).strip()
         updated = {
             'machine_id':        request.form.get('machine_id', inv.get('machine_id', '')).strip(),
             'group_name':        request.form.get('group_name', inv.get('group_name', '')).strip(),
             'fault_description': request.form.get('fault_description', '').strip(),
-            'code_asp':          request.form.get('asp_code', inv.get('code_asp', '')),
+            'code_asp':          sap_val,
             'technician_name':   request.form.get('technician_name', '').strip(),
             'downtime_minutes':  float(request.form.get('downtime_minutes', inv.get('downtime_minutes', 0)) or 0),
             'category':          request.form.get('category', inv.get('category', '')),
@@ -3356,12 +4239,44 @@ def close_intervention(code):
 @app.route('/interventions/<code>/delete', methods=['POST'])
 @admin_required
 def delete_intervention(code):
+    is_ajax = (
+        request.is_json
+        or request.headers.get('X-Requested-With') == 'XMLHttpRequest'
+        or 'application/json' in request.headers.get('Accept', '')
+    )
     try:
-        ima_db.delete_intervention(code)
-        flash(f"Intervention {code} supprimée.", "success")
+        deleted = ima_db.delete_intervention(code)
+        if is_ajax:
+            if not deleted:
+                return jsonify({"status": "error", "success": False, "message": f"Intervention {code} introuvable."}), 404
+            return jsonify({"status": "success", "success": True, "code": code, "message": f"Intervention {code} supprimée avec succès."})
+        if deleted:
+            flash(f"Intervention {code} supprimée.", "success")
+        else:
+            flash(f"Intervention {code} introuvable.", "warning")
     except Exception as e:
+        logger.error(f"Delete intervention error: {e}")
+        if is_ajax:
+            return jsonify({"status": "error", "success": False, "message": str(e)}), 500
         flash(f"Erreur lors de la suppression : {e}", "danger")
+
+    next_url = request.form.get('next', '').strip()
+    if next_url and next_url.startswith('/'):
+        return redirect(next_url)
     return redirect(url_for('interventions'))
+
+
+@app.route('/api/interventions/<code>/delete', methods=['POST', 'DELETE'])
+@admin_required
+def api_delete_intervention(code):
+    try:
+        deleted = ima_db.delete_intervention(code)
+        if not deleted:
+            return jsonify({"status": "error", "success": False, "message": f"Intervention {code} introuvable."}), 404
+        return jsonify({"status": "success", "success": True, "code": code, "message": f"Intervention {code} supprimée avec succès."})
+    except Exception as e:
+        logger.error(f"API delete intervention error: {e}")
+        return jsonify({"status": "error", "success": False, "message": str(e)}), 500
 
 @app.route('/interventions/<code>/print')
 @login_required
@@ -3382,21 +4297,39 @@ def machines():
     group  = request.args.get('group', 'All')
     search = request.args.get('search', '').strip()
 
+    hier = resolve_request_hierarchy()
+    matched_groups = set(hier["matched"]["groups"]) if hier["has_filter"] and hier["matched"].get("groups") is not None else None
+    matched_equips = set(hier["matched"]["equipments"]) if hier["has_filter"] and hier["matched"].get("equipments") is not None else None
+
     machs = ima_db.search_machines(search, group if group != 'All' else None)
     if not machs and not search and group == 'All':
         sync_pma_machines_to_ima()
         machs = ima_db.search_machines(search, group if group != 'All' else None)
 
+    if hier["has_filter"]:
+        machs = [
+            m for m in machs
+            if (matched_equips is not None and str(m.get('machine_id', '')).strip() in matched_equips)
+            or (matched_groups is not None and str(m.get('group_name', '')).strip() in matched_groups)
+        ]
+
     enriched = ima_db.get_machines_enriched()
     e_dict   = {m['machine_id']: m for m in enriched}
 
     final_machs = []
+    rec_by_id = {r['equipment']: r for r in hier.get('records', []) if r.get('equipment')}
     for m in machs:
         m.update(e_dict.get(m['machine_id'], {}))
+        r_info = rec_by_id.get(m['machine_id'])
+        if r_info:
+            m['project_name'] = r_info.get('project', m.get('project_name', ''))
+            m['machine_type'] = r_info.get('machine_type', m.get('machine_type', ''))
         final_machs.append(m)
 
-    groups = ima_db.get_machine_groups()
+    groups = sorted({g['group_name'] for g in build_admin_hierarchy_overview(ima_db, get_pma_engine(), pma_config.active_base).get('groups', [])} | set(ima_db.get_machine_groups()))
+    hierarchy_overview = build_admin_hierarchy_overview(ima_db, get_pma_engine(), pma_config.active_base)
     return render_template('machines.html', machines=final_machs, groups=groups,
+                           hierarchy=hier, hierarchy_overview=hierarchy_overview,
                            current_group=group, current_search=search)
 
 @app.route('/machines/sync-pma', methods=['POST', 'GET'])
@@ -3671,26 +4604,313 @@ def get_checklist_items_json(version_id):
 @admin_required
 def add_asp_code():
     code = request.form.get('code', '').strip()
+    ref  = request.form.get('reference', '').strip()
     desc = request.form.get('description', '').strip()
+    machine_id = request.form.get('machine_id', '').strip()
     if code and desc:
-        if ima_db.add_asp_code(code, desc):
-            flash(f"Code ASP '{code}' ajouté.", "success")
+        if ima_db.add_sap_code(code, desc, machine_id=machine_id, source_file='Manuel', reference=ref):
+            flash(f"Code SAP '{code}' ajouté.", "success")
         else:
-            flash("Erreur ou code ASP déjà existant.", "danger")
+            flash("Erreur ou code SAP déjà existant.", "danger")
     else:
-        flash("Le code et la description sont requis.", "danger")
-    return redirect(url_for('admin'))
+        flash("Le numéro SAP (SAP TN30) et la désignation (nom) sont requis.", "danger")
+    return redirect(url_for('admin') + '#sap')
 
 @app.route('/admin/delete-asp', methods=['POST'])
 @admin_required
 def delete_asp_code():
     code = request.form.get('code', '').strip()
     if code:
-        if ima_db.delete_asp_code(code):
-            flash(f"Code ASP '{code}' supprimé.", "warning")
+        if ima_db.delete_sap_code(code):
+            flash(f"Code SAP '{code}' supprimé.", "warning")
         else:
             flash("Erreur lors de la suppression.", "danger")
-    return redirect(url_for('admin'))
+    return redirect(url_for('admin') + '#sap')
+
+@app.route('/admin/sap-code/add', methods=['POST'])
+@admin_required
+def add_sap_code_route():
+    return add_asp_code()
+
+@app.route('/admin/sap-code/<code>/delete', methods=['POST'])
+@admin_required
+def delete_sap_code_route(code):
+    if code:
+        if ima_db.delete_sap_code(code):
+            flash(f"Code SAP '{code}' supprimé.", "warning")
+        else:
+            flash("Erreur lors de la suppression.", "danger")
+    return redirect(url_for('admin') + '#sap')
+
+@app.route('/admin/sap-code/sync-excels', methods=['POST'])
+@admin_required
+def sync_sap_excels_route():
+    try:
+        sap_count, linked_count = sync_sap_from_excels()
+        flash(
+            f"Synchronisation SAP terminée : {sap_count} code(s) SAP importé(s)/mis à jour, "
+            f"{linked_count} équipement(s) associé(s) depuis les fichiers Excel.",
+            "success" if sap_count > 0 else "info"
+        )
+    except Exception as e:
+        flash(f"Erreur synchronisation SAP : {e}", "danger")
+    return redirect(url_for('admin') + '#sap')
+
+@app.route('/admin/sap-code/import-excel', methods=['POST'])
+@admin_required
+def import_sap_excel_route():
+    file = request.files.get('excel_file')
+    if not file or not file.filename:
+        flash("Veuillez sélectionner un fichier Excel contenant les données SAP.", "danger")
+        return redirect(url_for('admin') + '#sap')
+
+    ext = os.path.splitext(file.filename)[1].lower()
+    if ext not in ('.xlsx', '.xlsm', '.xls'):
+        flash("Format non supporté. Utilisez .xlsx, .xlsm ou .xls.", "danger")
+        return redirect(url_for('admin') + '#sap')
+
+    sap_dir = os.path.join(pma_config.active_base, "sap_excels")
+    os.makedirs(sap_dir, exist_ok=True)
+    safe_name = re.sub(r'[^A-Za-z0-9._-]', '_', file.filename).strip('_') or f"sap_{int(time.time())}{ext}"
+    save_path = os.path.join(sap_dir, safe_name)
+    file.save(save_path)
+
+    try:
+        sap_count, linked_count = sync_sap_from_excels(specific_path=save_path, require_explicit_header=False)
+        if sap_count == 0:
+            flash(f"Fichier '{safe_name}' enregistré mais aucune colonne/ligne SAP détectée (colonnes acceptées : SAP TN30, SAP, Référance/Référence, Désignation/Nom, Machine).", "warning")
+        else:
+            flash(
+                f"Fichier '{safe_name}' importé : {sap_count} code(s) SAP synchronisé(s) et {linked_count} machine(s) liée(s).",
+                "success"
+            )
+    except Exception as e:
+        flash(f"Erreur lecture Excel SAP : {e}", "danger")
+    return redirect(url_for('admin') + '#sap')
+
+@app.route('/sap')
+@admin_required
+def sap_management_redirect():
+    return redirect(url_for('admin') + '#sap')
+
+@app.route('/api/sap/search')
+@login_required
+def api_sap_search():
+    """Read-only search over SAP TN30 catalog for starting/editing interventions (all authenticated roles)."""
+    q = str(request.args.get('q', '')).strip().lower()
+    try:
+        limit = min(max(int(request.args.get('limit', 50)), 1), 100)
+    except Exception:
+        limit = 50
+    all_items = ima_db.get_sap_codes_enriched()
+    if not q:
+        matches = all_items[:limit]
+    else:
+        exact_or_prefix = []
+        code_sub = []
+        other_sub = []
+        for it in all_items:
+            c = str(it.get('code') or '').strip()
+            ref = str(it.get('reference') or '').strip()
+            desc = str(it.get('description') or '').strip()
+            c_low = c.lower()
+            if c_low == q or c_low.startswith(q):
+                exact_or_prefix.append(it)
+            elif q in c_low:
+                code_sub.append(it)
+            elif q in ref.lower() or q in desc.lower():
+                other_sub.append(it)
+        matches = (exact_or_prefix + code_sub + other_sub)[:limit]
+    return jsonify({'items': matches, 'total': len(all_items)})
+
+@app.route('/admin/sap-code/clear', methods=['POST'])
+@admin_required
+def clear_sap_codes_route():
+    removed = ima_db.clear_sap_codes()
+    flash(f"Catalogue SAP vidé ({removed} code(s) supprimé(s)). Les historiques d'interventions sont conservés.", "warning")
+    return redirect(url_for('admin') + '#sap')
+
+@app.route('/admin/sap-code/file/delete', methods=['POST'])
+@admin_required
+def delete_sap_excel_file_route():
+    filename = os.path.basename(request.form.get('filename', '').strip())
+    if not filename:
+        flash("Nom de fichier manquant.", "danger")
+        return redirect(url_for('admin') + '#sap')
+    sap_dir = os.path.join(pma_config.active_base, "sap_excels")
+    target = os.path.join(sap_dir, filename)
+    removed_rows = ima_db.clear_sap_codes(source_file=filename)
+    if os.path.isfile(target):
+        try:
+            os.remove(target)
+        except Exception as e:
+            flash(f"Entrées SAP retirées ({removed_rows}), mais impossible de supprimer le fichier : {e}", "warning")
+            return redirect(url_for('admin') + '#sap')
+    flash(f"Fichier SAP '{filename}' supprimé ({removed_rows} code(s) associé(s) retiré(s)).", "warning")
+    return redirect(url_for('admin') + '#sap')
+
+
+# =============================================================
+# ADMIN HIERARCHY MANAGEMENT (ZONE -> TYPE -> GROUP -> MACHINE)
+# =============================================================
+
+def _wants_json_response() -> bool:
+    return (
+        request.is_json
+        or request.headers.get('X-Requested-With') == 'XMLHttpRequest'
+        or 'application/json' in request.headers.get('Accept', '')
+    )
+
+@app.route('/api/admin/hierarchy')
+@admin_required
+def api_admin_hierarchy():
+    ov = build_admin_hierarchy_overview(ima_db, get_pma_engine(), pma_config.active_base)
+    ov['machines'] = ima_db.get_all_machines()
+    return jsonify(ov)
+
+@app.route('/admin/hierarchy/zone/save', methods=['POST'])
+@admin_required
+def admin_hierarchy_zone_save():
+    data = request.get_json(silent=True) if request.is_json else request.form
+    zone_name = str(data.get('zone_name', '') or '').strip()
+    old_name  = str(data.get('old_name', '') or '').strip()
+    if not zone_name:
+        if _wants_json_response():
+            return jsonify({'success': False, 'message': "Le nom de la zone / projet est obligatoire."}), 400
+        flash("Le nom de la zone / projet est obligatoire.", "danger")
+        return redirect(url_for('admin') + '#hierarchy')
+
+    if old_name and old_name != zone_name:
+        ok = ima_db.rename_hierarchy_zone(old_name, zone_name)
+        msg = f"Zone '{old_name}' renommée en '{zone_name}' avec succès."
+    else:
+        ok = ima_db.add_hierarchy_zone(zone_name)
+        msg = f"Zone '{zone_name}' ajoutée avec succès."
+
+    if _wants_json_response():
+        return jsonify({'success': ok, 'message': msg}), 200 if ok else 400
+    flash(msg if ok else "Erreur lors de l'enregistrement de la zone.", "success" if ok else "danger")
+    return redirect(url_for('admin') + '#hierarchy')
+
+@app.route('/admin/hierarchy/zone/delete', methods=['POST'])
+@admin_required
+def admin_hierarchy_zone_delete():
+    data = request.get_json(silent=True) if request.is_json else request.form
+    zone_name = str(data.get('zone_name', '') or '').strip()
+    ok = ima_db.delete_hierarchy_zone(zone_name)
+    msg = f"Règle manuelle de zone '{zone_name}' supprimée." if ok else "Zone introuvable."
+    if _wants_json_response():
+        return jsonify({'success': ok, 'message': msg}), 200 if ok else 400
+    flash(msg, "warning" if ok else "danger")
+    return redirect(url_for('admin') + '#hierarchy')
+
+@app.route('/admin/hierarchy/type/save', methods=['POST'])
+@admin_required
+def admin_hierarchy_type_save():
+    data = request.get_json(silent=True) if request.is_json else request.form
+    zone_name = str(data.get('zone_name', '') or '').strip()
+    type_name = str(data.get('type_name', '') or '').strip()
+    old_type  = str(data.get('old_type', '') or '').strip()
+    if not zone_name or not type_name:
+        if _wants_json_response():
+            return jsonify({'success': False, 'message': "La zone et le type de machine sont obligatoires."}), 400
+        flash("La zone et le type de machine sont obligatoires.", "danger")
+        return redirect(url_for('admin') + '#hierarchy')
+
+    if old_type and old_type != type_name:
+        ok = ima_db.rename_hierarchy_type(zone_name, old_type, type_name)
+        msg = f"Type '{old_type}' modifié en '{type_name}' pour la zone '{zone_name}'."
+    else:
+        ok = ima_db.add_hierarchy_type(zone_name, type_name)
+        msg = f"Type '{type_name}' ajouté sous la zone '{zone_name}'."
+
+    if _wants_json_response():
+        return jsonify({'success': ok, 'message': msg}), 200 if ok else 400
+    flash(msg if ok else "Erreur lors de l'enregistrement du type.", "success" if ok else "danger")
+    return redirect(url_for('admin') + '#hierarchy')
+
+@app.route('/admin/hierarchy/type/delete', methods=['POST'])
+@admin_required
+def admin_hierarchy_type_delete():
+    data = request.get_json(silent=True) if request.is_json else request.form
+    zone_name = str(data.get('zone_name', '') or '').strip()
+    type_name = str(data.get('type_name', '') or '').strip()
+    ok = ima_db.delete_hierarchy_type(zone_name, type_name)
+    msg = f"Règle de type '{type_name}' supprimée pour '{zone_name}'." if ok else "Type introuvable."
+    if _wants_json_response():
+        return jsonify({'success': ok, 'message': msg}), 200 if ok else 400
+    flash(msg, "warning" if ok else "danger")
+    return redirect(url_for('admin') + '#hierarchy')
+
+@app.route('/admin/hierarchy/group/save', methods=['POST'])
+@admin_required
+def admin_hierarchy_group_save():
+    data = request.get_json(silent=True) if request.is_json else request.form
+    zone_name      = str(data.get('zone_name', '') or '').strip()
+    machine_type   = str(data.get('machine_type', '') or '').strip()
+    group_name     = str(data.get('group_name', '') or '').strip()
+    original_group = str(data.get('original_group_name', '') or '').strip()
+    init_mach_id   = str(data.get('initial_machine_id', '') or '').strip()
+    init_mach_name = str(data.get('initial_machine_name', '') or '').strip() or init_mach_id
+
+    if not zone_name or not machine_type or not group_name:
+        if _wants_json_response():
+            return jsonify({'success': False, 'message': "Zone, Type et Nom du groupe sont obligatoires."}), 400
+        flash("Zone, Type et Nom du groupe sont obligatoires.", "danger")
+        return redirect(url_for('admin') + '#hierarchy')
+
+    ok = ima_db.save_hierarchy_group(zone_name, machine_type, group_name, original_group_name=original_group)
+    if ok and init_mach_id:
+        ima_db.upsert_machines([{
+            'group_name': group_name,
+            'machine_id': init_mach_id,
+            'machine_name': init_mach_name,
+        }])
+        ima_db.update_single_machine_hierarchy(init_mach_id, zone_name, machine_type, group_name)
+
+    msg = f"Groupe '{group_name}' enregistré sous {zone_name} > {machine_type}."
+    if _wants_json_response():
+        return jsonify({'success': ok, 'message': msg}), 200 if ok else 400
+    flash(msg if ok else "Erreur lors de l'enregistrement du groupe.", "success" if ok else "danger")
+    return redirect(url_for('admin') + '#hierarchy')
+
+@app.route('/admin/hierarchy/group/delete', methods=['POST'])
+@admin_required
+def admin_hierarchy_group_delete():
+    data = request.get_json(silent=True) if request.is_json else request.form
+    group_name = str(data.get('group_name', '') or '').strip()
+    ok = ima_db.delete_hierarchy_group(group_name)
+    msg = f"Règle manuelle du groupe '{group_name}' supprimée." if ok else "Groupe introuvable."
+    if _wants_json_response():
+        return jsonify({'success': ok, 'message': msg}), 200 if ok else 400
+    flash(msg, "warning" if ok else "danger")
+    return redirect(url_for('admin') + '#hierarchy')
+
+@app.route('/admin/hierarchy/machine/save', methods=['POST'])
+@admin_required
+def admin_hierarchy_machine_save():
+    data = request.get_json(silent=True) if request.is_json else request.form
+    machine_id   = str(data.get('machine_id', '') or '').strip()
+    zone_name    = str(data.get('zone_name', '') or '').strip()
+    machine_type = str(data.get('machine_type', '') or '').strip()
+    group_name   = str(data.get('group_name', '') or '').strip()
+    next_url     = str(data.get('next', '') or '').strip()
+
+    if not machine_id or not zone_name or not machine_type:
+        if _wants_json_response():
+            return jsonify({'success': False, 'message': "Machine, Zone et Type sont obligatoires."}), 400
+        flash("Machine, Zone et Type sont obligatoires.", "danger")
+        return redirect(next_url if next_url.startswith('/') else url_for('admin') + '#hierarchy')
+
+    ok = ima_db.update_single_machine_hierarchy(machine_id, zone_name, machine_type, group_name=group_name)
+    if ok and group_name:
+        # Ensure zone & type exist in catalog without forcibly moving other machines unless requested
+        ima_db.add_hierarchy_type(zone_name, machine_type)
+    msg = f"Machine '{machine_id}' mise à jour ({zone_name} > {machine_type}" + (f" > {group_name})" if group_name else ")")
+    if _wants_json_response():
+        return jsonify({'success': ok, 'message': msg}), 200 if ok else 400
+    flash(msg if ok else "Erreur lors de la mise à jour machine.", "success" if ok else "danger")
+    return redirect(next_url if next_url.startswith('/') else url_for('admin') + '#hierarchy')
 
 @app.route('/settings/reset_db', methods=['POST'])
 @admin_required
@@ -3768,6 +4988,10 @@ def pma_dashboard():
     eng = get_pma_engine()
     df  = eng.current_df
 
+    hier = resolve_request_hierarchy()
+    matched_groups = set(hier["matched"]["groups"]) if hier["has_filter"] and hier["matched"].get("groups") is not None else None
+    matched_equips = set(hier["matched"]["equipments"]) if hier["has_filter"] and hier["matched"].get("equipments") is not None else None
+
     tasks = []
     if df is not None and not df.empty:
         col_month = 'Month' if 'Month' in df.columns else ('month' if 'month' in df.columns else None)
@@ -3804,17 +5028,24 @@ def pma_dashboard():
             if not equip or equip.upper() in ['ADMIN', 'ROLE', 'TECHNICIAN', 'TECHNICIEN', 'SIGNATURES', 'SIGNATURE', 'USER', 'NAN'] or 'SIGNATURE' in sheet_name.upper():
                 continue
 
+            zone = str(r.get('Zone', sheet_name)).strip()
+            grp_val = zone if zone and zone.lower() != 'nan' else sheet_name
+            if hier["has_filter"]:
+                ok_e = (matched_equips is not None and equip in matched_equips)
+                ok_g = (matched_groups is not None and (sheet_name in matched_groups or grp_val in matched_groups))
+                if not (ok_e or ok_g):
+                    continue
+
             if search and search not in equip.lower() and search not in type_.lower():
                 continue
 
-            zone = str(r.get('Zone', sheet_name)).strip()
             carte = str(r.get('Carte', '')).strip()
 
             tasks.append({
                 "equipment":    equip,
                 "machine_name": str(r.get('Machine_Name', equip)).strip(),
-                "zone":         zone if zone and zone.lower() != 'nan' else sheet_name,
-                "group":        zone if zone and zone.lower() != 'nan' else sheet_name,
+                "zone":         grp_val,
+                "group":        grp_val,
                 "carte":        carte if carte and carte.lower() != 'nan' else '',
                 "type":         type_,
                 "week":         str(r.get(col_week, '') if col_week else ''),
@@ -3914,7 +5145,7 @@ def pma_dashboard():
 
         tasks.sort(key=sort_key)
 
-    is_filtered = bool(month or sheet or week or search or (val_status and val_status != 'ALL'))
+    is_filtered = bool(month or sheet or week or search or hier.get("has_filter") or (val_status and val_status != 'ALL'))
     if tasks or (df is not None and not df.empty):
         stats = {
             'total': t_total if 't_total' in locals() else len(tasks),
@@ -3927,7 +5158,10 @@ def pma_dashboard():
             'is_filtered': is_filtered
         }
     else:
-        raw_stats = eng.get_stats()
+        raw_stats = eng.get_stats(
+            allowed_groups=hier["matched"]["groups"] if hier["has_filter"] else None,
+            allowed_equipments=hier["matched"]["equipments"] if hier["has_filter"] else None
+        )
         stats = {
             'total': raw_stats.get('total', 0) if not is_filtered else 0,
             'done': raw_stats.get('done', 0) if not is_filtered else 0,
@@ -3965,6 +5199,7 @@ def pma_dashboard():
     return render_template('pma_dashboard.html',
                            tasks=tasks, stats=stats,
                            months=months, sheets=sheets, weeks=weeks,
+                           hierarchy=hier,
                            current_month=month, current_sheet=sheet,
                            current_week=week, current_search=search,
                            current_val_status=val_status,
@@ -4040,6 +5275,94 @@ def reset_task():
     except Exception as e:
         logger.error(f"Reset task error: {e}")
     return jsonify({"status": "error", "message": "Impossible de réinitialiser la tâche."}), 400
+
+
+@app.route('/pma/record/delete', methods=['POST'])
+@admin_required
+def delete_pma_record():
+    """
+    Admin / Owner only: delete a preventive record cleanly (associated preventive documents,
+    linked checklist execution for that specific task, and revert/clear the Excel cell).
+    Preserves all other machines, tasks, and historical records.
+    """
+    data           = request.get_json() or {}
+    sheet          = str(data.get('sheet', '') or '').strip()
+    raw_index      = data.get('raw_index', '')
+    equipment      = str(data.get('equipment', '') or '').strip()
+    week           = str(data.get('week', '') or '').strip()
+    task_type      = str(data.get('type', data.get('task_type', '')) or '').strip()
+    delete_planned = bool(data.get('delete_planned', True))
+
+    if not sheet and not equipment:
+        return jsonify({"status": "error", "success": False, "message": "Identifiant de tâche préventive manquant."}), 400
+
+    import ast
+    parsed_ri = raw_index
+    if isinstance(raw_index, str) and raw_index.strip():
+        try:
+            parsed_ri = ast.literal_eval(raw_index)
+        except Exception:
+            parsed_ri = raw_index
+
+    deleted_docs = 0
+    deleted_execs = 0
+    excel_updated = False
+
+    try:
+        doc_map = prev_doc_mgr.get_all_documents_map()
+        k_full = prev_doc_mgr.build_task_key(sheet, str(raw_index), equipment, week, task_type)
+        k_simple = f"{sheet.lower()}__{str(raw_index).strip()}"
+        k_equip_week = f"{equipment.lower()}__{week.lower()}__{task_type.lower().replace(' ', '_')}"
+        k_sheet_equip = f"{sheet.lower()}__{equipment.lower()}__{week.lower()}"
+
+        seen_doc_ids = set()
+        seen_exec_ids = set()
+        for key in [k_full, k_simple, k_equip_week, k_sheet_equip]:
+            for d in doc_map.get(key, []):
+                # Guard: never delete documents from a different task_type or different sheet
+                d_type = str(d.get('task_type', '') or '').strip().lower()
+                if task_type and d_type and d_type != task_type.lower():
+                    continue
+                d_id = d.get('id')
+                if d_id and d_id not in seen_doc_ids:
+                    seen_doc_ids.add(d_id)
+                    exec_id = d.get('checklist_exec_id')
+                    if exec_id and exec_id not in seen_exec_ids:
+                        seen_exec_ids.add(exec_id)
+                        if checklist_mgr.delete_execution(int(exec_id)):
+                            deleted_execs += 1
+                    ok_del, _ = prev_doc_mgr.delete_document(int(d_id))
+                    if ok_del:
+                        deleted_docs += 1
+
+        eng = get_pma_engine()
+        if sheet and parsed_ri not in (None, ''):
+            if delete_planned:
+                excel_updated = bool(eng.delete_planned_task_cell(sheet, parsed_ri))
+            else:
+                excel_updated = bool(eng.reset_task_status(sheet, parsed_ri, task_type or 'Monthly'))
+
+        if excel_updated or deleted_docs > 0 or deleted_execs > 0:
+            invalidate_pma_cache()
+            new_stats = get_pma_engine().get_stats()
+            return jsonify({
+                "status": "success",
+                "success": True,
+                "deleted_docs": deleted_docs,
+                "deleted_executions": deleted_execs,
+                "excel_updated": excel_updated,
+                "stats": new_stats,
+                "message": "Enregistrement préventif supprimé avec succès."
+            })
+
+        return jsonify({
+            "status": "error",
+            "success": False,
+            "message": "Aucun enregistrement ou cellule correspondante trouvée à supprimer."
+        }), 404
+    except Exception as e:
+        logger.error(f"delete_pma_record error: {e}")
+        return jsonify({"status": "error", "success": False, "message": str(e)}), 500
 
 
 # =============================================================
@@ -4661,6 +5984,10 @@ def pma_analytics():
     status    = request.args.get('status', 'All')
     task_type = request.args.get('type', 'All')
 
+    hier = resolve_request_hierarchy()
+    matched_groups = hier["matched"]["groups"] if hier["has_filter"] else None
+    matched_equips = hier["matched"]["equipments"] if hier["has_filter"] else None
+
     eng = get_pma_engine()
     data = eng.get_filtered_pma_analytics(
         month=month,
@@ -4668,12 +5995,14 @@ def pma_analytics():
         sheet=sheet,
         machine=machine,
         status=status,
-        task_type=task_type
+        task_type=task_type,
+        allowed_groups=matched_groups,
+        allowed_equipments=matched_equips
     )
     pma_file = pma_config.get_last_excel_path()
     has_excel = bool(pma_file and os.path.exists(pma_file))
 
-    return render_template('pma_analytics.html', data=data, has_excel=has_excel, filters={
+    return render_template('pma_analytics.html', data=data, hierarchy=hier, has_excel=has_excel, filters={
         "month": month,
         "week": week,
         "sheet": sheet,
@@ -4692,6 +6021,10 @@ def api_analytics_pma():
     status    = request.args.get('status', 'All')
     task_type = request.args.get('type', 'All')
 
+    hier = resolve_request_hierarchy()
+    matched_groups = hier["matched"]["groups"] if hier["has_filter"] else None
+    matched_equips = hier["matched"]["equipments"] if hier["has_filter"] else None
+
     eng = get_pma_engine()
     data = eng.get_filtered_pma_analytics(
         month=month,
@@ -4699,7 +6032,9 @@ def api_analytics_pma():
         sheet=sheet,
         machine=machine,
         status=status,
-        task_type=task_type
+        task_type=task_type,
+        allowed_groups=matched_groups,
+        allowed_equipments=matched_equips
     )
     return jsonify(data)
 
@@ -4714,6 +6049,10 @@ def pma_analytics_export():
     status    = request.args.get('status', 'All')
     task_type = request.args.get('type', 'All')
 
+    hier = resolve_request_hierarchy()
+    matched_groups = hier["matched"]["groups"] if hier["has_filter"] else None
+    matched_equips = hier["matched"]["equipments"] if hier["has_filter"] else None
+
     eng = get_pma_engine()
     data = eng.get_filtered_pma_analytics(
         month=month,
@@ -4721,7 +6060,9 @@ def pma_analytics_export():
         sheet=sheet,
         machine=machine,
         status=status,
-        task_type=task_type
+        task_type=task_type,
+        allowed_groups=matched_groups,
+        allowed_equipments=matched_equips
     )
 
     output = io.StringIO()
@@ -4795,11 +6136,20 @@ def anomaly_report():
             flash("Veuillez remplir tous les champs obligatoires.", "danger")
             return redirect(url_for('anomaly_report'))
 
+        # Resolve authentic machine_name and group_name from Parc Machines
+        m_info = next(
+            (m for m in ima_db.get_all_machines() if str(m.get('machine_id', '')).strip() == machine_id),
+            {}
+        )
+        real_name  = m_info.get('machine_name') or machine_id
+        real_group = m_info.get('group_name') or 'ANOMALIE'
+        real_sap   = m_info.get('sap_code') or ''
+
         try:
             data = {
                 'machine_id':        machine_id,
-                'machine_name':      machine_id,
-                'group_name':        'ANOMALIE',
+                'machine_name':      real_name,
+                'group_name':        real_group,
                 'fault_type':        anomaly_type,
                 'fault_description': f"[ANOMALIE] {anomaly_type}: {description}",
                 'category':          'ANOMALY',
@@ -4809,7 +6159,7 @@ def anomaly_report():
                 'end_time':          None,
                 'downtime_minutes':  0,
                 'status':            'OPEN',
-                'code_asp':          '',
+                'code_asp':          real_sap,
                 'shift':             session.get('shift', ''),
                 'remarks':           description
             }
@@ -4818,29 +6168,53 @@ def anomaly_report():
             logger.error(f"Anomaly DB error: {e}")
             code = None
 
-        # Email notification
+        # 1. In-App Web Notification broadcast to ALL users
         try:
-            email_cfg  = pma_config.load_json(os.path.join(pma_config.active_base, "email_config.json"))
-            recipients = [email_cfg.get('recipient')] if email_cfg.get('recipient') else []
-            recipients += email_cfg.get('recipients', [])
-            sender, pw = email_cfg.get('sender', ''), email_cfg.get('password', '')
-            if sender and pw and recipients:
-                subject = f"[ANOMALIE CRITIQUE] {machine_id} — {anomaly_type}"
-                body    = (f"Anomalie critique signalée.\n\n"
-                           f"Équipement : {machine_id}\nType       : {anomaly_type}\n"
-                           f"Description: {description}\n"
-                           f"Technicien : {session.get('name', '')} ({session.get('matricule', '')})\n"
-                           f"Date       : {datetime.datetime.now().strftime('%Y-%m-%d %H:%M')}")
-                for recip in set(recipients):
-                    send_simple_alert(sender, pw, recip, subject, body)
-        except Exception as e:
-            logger.warning(f"Anomaly email error: {e}")
+            decl_name = session.get('name', '') or session.get('user', 'Technicien')
+            ima_db.create_web_notification(
+                title=f"🚨 Anomalie : {machine_id} ({anomaly_type or 'Critique'})",
+                message=f"[{real_group}] {description}",
+                notif_type="ANOMALY",
+                severity="CRITICAL",
+                machine_id=machine_id,
+                group_name=real_group,
+                intervention_code=code or "",
+                link_url=url_for('intervention_detail', code=code) if code else url_for('interventions'),
+                created_by=decl_name,
+            )
+        except Exception as _wn_err:
+            logger.warning(f"Anomaly web notification error: {_wn_err}")
 
-        flash(f"Anomalie enregistrée{f' (code: {code})' if code else ''} et notification envoyée.", "success")
+        # 2. Asynchronous Email Notification to ALL active users + email_config recipients
+        try:
+            from web_portal.utils.email_service import notify_anomaly_started_async
+            all_user_emails = user_mgr.get_all_active_user_emails()
+            notify_anomaly_started_async(
+                anomaly_data=data,
+                code=code or "",
+                data_dir=pma_config.active_base,
+                user_emails=all_user_emails,
+                base_url=request.url_root.rstrip('/'),
+            )
+        except Exception as e:
+            logger.warning(f"Anomaly email broadcast error: {e}")
+
+        flash(f"Anomalie enregistrée{f' (code: {code})' if code else ''} et alerte diffusée (Web + Email).", "success")
         return redirect(url_for('pma_dashboard'))
 
     all_machines = ima_db.get_all_machines()
-    return render_template('anomaly_report.html', machines=all_machines)
+    if not all_machines:
+        sync_pma_machines_to_ima()
+        all_machines = ima_db.get_all_machines()
+    seen_ids = set()
+    clean_machines = []
+    for m in all_machines:
+        mid = str(m.get('machine_id', '')).strip()
+        if mid and mid not in seen_ids:
+            seen_ids.add(mid)
+            clean_machines.append(m)
+    clean_machines.sort(key=lambda x: (str(x.get('group_name', 'Général')), str(x.get('machine_id', ''))))
+    return render_template('anomaly_report.html', machines=clean_machines)
 
 # =============================================================
 # MANAGER ACTION PLAN
@@ -5247,6 +6621,15 @@ def admin_documents_add():
         display_order = display_order,
         is_active     = is_active
     )
+    if ok and doc_id:
+        try:
+            d_rec = doc_mgr.get_document_by_id(doc_id)
+            if d_rec and str(d_rec.get('stored_path', '')).lower().endswith(('.xlsx', '.xlsm', '.xls')):
+                abs_p = doc_mgr.get_abs_path(doc_id)
+                if abs_p:
+                    sync_sap_from_excels(specific_path=abs_p, require_explicit_header=True)
+        except Exception:
+            pass
     flash(msg, "success" if ok else "danger")
     return redirect(target_url)
 
@@ -5264,6 +6647,15 @@ def admin_documents_replace(doc_id):
         return redirect(target_url)
 
     ok, msg = doc_mgr.replace_file(doc_id, file_obj)
+    if ok:
+        try:
+            d_rec = doc_mgr.get_document_by_id(doc_id)
+            if d_rec and str(d_rec.get('stored_path', '')).lower().endswith(('.xlsx', '.xlsm', '.xls')):
+                abs_p = doc_mgr.get_abs_path(doc_id)
+                if abs_p:
+                    sync_sap_from_excels(specific_path=abs_p, require_explicit_header=True)
+        except Exception:
+            pass
     flash(msg, "success" if ok else "danger")
     return redirect(target_url)
 

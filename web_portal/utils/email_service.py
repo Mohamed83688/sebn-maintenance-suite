@@ -37,17 +37,22 @@ def parse_recipients(recipient_input: Any) -> List[str]:
     """Parse comma, semicolon, newline or space-separated recipients into a clean list of valid emails."""
     if not recipient_input:
         return []
+    raw_items = []
     if isinstance(recipient_input, list):
-        raw_items = recipient_input
+        for entry in recipient_input:
+            if entry:
+                raw_items.extend(re.split(r'[,;\n\r\s]+', str(entry)))
     else:
-        raw_items = re.split(r'[,;\n\r]+', str(recipient_input))
-    
+        raw_items = re.split(r'[,;\n\r\s]+', str(recipient_input))
+
     clean = []
+    seen = set()
     for r in raw_items:
         r_str = str(r).strip()
-        if r_str and '@' in r_str and '.' in r_str:
+        if r_str and '@' in r_str and '.' in r_str and r_str.lower() not in seen:
+            seen.add(r_str.lower())
             clean.append(r_str)
-    return list(dict.fromkeys(clean))  # remove duplicates while preserving order
+    return clean
 
 
 def _is_socket_blocked(err: Exception) -> bool:
@@ -336,38 +341,59 @@ def notify_intervention_started_async(
     intervention_data: Dict[str, Any],
     code: str,
     data_dir: str,
-    base_url: str = "http://localhost:5000"
+    base_url: str = "http://localhost:5000",
+    user_emails: Optional[List[str]] = None
 ) -> None:
     """
-    Sends an immediate email notification when an intervention is declared/started.
+    Sends an immediate email notification when an intervention is declared/started,
+    broadcasting to all active users with configured emails AND Team Leader / alert recipients.
     Runs asynchronously in a background thread to prevent UI freezing.
     """
     def _run():
         try:
-            cfg_path = os.path.join(data_dir, "email_config.json")
-            if not os.path.isfile(cfg_path):
-                return
-            
             import json
-            with open(cfg_path, 'r', encoding='utf-8') as f:
-                cfg = json.load(f)
+            cfg_path = os.path.join(data_dir, "email_config.json")
+            cfg: Dict[str, Any] = {}
+            if os.path.isfile(cfg_path):
+                with open(cfg_path, 'r', encoding='utf-8') as f:
+                    cfg = json.load(f) or {}
 
             # Check if notification is enabled
             if not cfg.get("notify_intervention_start", True):
                 logger.info("Notification intervention désactivée dans la configuration.")
                 return
 
-            recipients = cfg.get("team_leader_emails") or cfg.get("recipient")
-            recip_list = parse_recipients(recipients)
+            raw_recips = []
+            if user_emails:
+                raw_recips.extend(user_emails)
+            for k in ("team_leader_emails", "recipient", "recipients"):
+                v = cfg.get(k)
+                if v:
+                    if isinstance(v, list):
+                        raw_recips.extend(v)
+                    else:
+                        raw_recips.append(str(v))
+
+            recip_list = parse_recipients(raw_recips)
             if not recip_list:
-                logger.info("Aucun destinataire Team Leader configuré pour notification d'intervention.")
+                logger.info("Aucun destinataire configuré pour notification d'intervention.")
                 return
 
-            sender = cfg.get("sender") or cfg.get("sender_email", "")
-            pw = cfg.get("password") or cfg.get("sender_password", "")
-            host = cfg.get("smtp_server", "smtp.gmail.com")
-            port = int(cfg.get("smtp_port", 587))
-            sec = cfg.get("security", "STARTTLS")
+            sender = (cfg.get("sender") or cfg.get("sender_email") or "").strip()
+            pw = (cfg.get("password") or cfg.get("sender_password") or "").strip()
+            host = (cfg.get("smtp_server") or "").strip()
+            sec = (cfg.get("security") or "STARTTLS").strip()
+            try:
+                port = int(cfg.get("smtp_port", 587))
+            except (ValueError, TypeError):
+                port = 587
+            if not host and sender:
+                host, def_p, def_s = get_default_smtp_config(sender)
+                port = port or def_p
+                sec = sec or def_s
+            if not host:
+                logger.info("Serveur SMTP non configuré pour notification d'intervention.")
+                return
 
             mach_name = intervention_data.get('machine_name') or intervention_data.get('machine_id', 'Machine Inconnue')
             mach_id = intervention_data.get('machine_id', '')
@@ -458,6 +484,148 @@ def notify_intervention_started_async(
             )
         except Exception as ex:
             logger.error(f"Erreur notification asynchrone intervention #{code}: {ex}")
+
+    threading.Thread(target=_run, daemon=True).start()
+
+
+def notify_anomaly_started_async(
+    anomaly_data: Dict[str, Any],
+    code: str,
+    data_dir: str,
+    user_emails: Optional[List[str]] = None,
+    base_url: str = "http://localhost:5000",
+) -> None:
+    """
+    Sends an immediate asynchronous HTML+text email alert when a critical Anomaly is started,
+    broadcasting to all active users with configured emails AND all recipients in email_config.json.
+    """
+    def _run():
+        try:
+            import json
+            cfg_path = os.path.join(data_dir, "email_config.json")
+            cfg: Dict[str, Any] = {}
+            if os.path.isfile(cfg_path):
+                with open(cfg_path, "r", encoding="utf-8") as f:
+                    cfg = json.load(f) or {}
+
+            raw_recipients = []
+            if user_emails:
+                raw_recipients.extend(user_emails)
+            for k in ("team_leader_emails", "recipient", "recipients"):
+                v = cfg.get(k)
+                if v:
+                    if isinstance(v, list):
+                        raw_recipients.extend(v)
+                    else:
+                        raw_recipients.append(str(v))
+
+            recip_list = parse_recipients(raw_recipients)
+            if not recip_list:
+                logger.info("[Anomaly Email] Aucun destinataire email configuré (utilisateurs ou email_config.json).")
+                return
+
+            sender = (cfg.get("sender") or cfg.get("sender_email") or "").strip()
+            pw     = (cfg.get("password") or cfg.get("sender_password") or "").strip()
+            host   = (cfg.get("smtp_server") or "").strip()
+            sec    = (cfg.get("security") or "STARTTLS").strip()
+            try:
+                port = int(cfg.get("smtp_port", 587))
+            except (ValueError, TypeError):
+                port = 587
+
+            if not host and sender:
+                host, def_p, def_s = get_default_smtp_config(sender)
+                port = port or def_p
+                sec  = sec or def_s
+            if not host:
+                logger.info("[Anomaly Email] Serveur SMTP non configuré dans email_config.json.")
+                return
+
+            mach_id    = anomaly_data.get("machine_id", "")
+            mach_name  = anomaly_data.get("machine_name") or mach_id or "Équipement"
+            grp_name   = anomaly_data.get("group_name") or "Général"
+            anom_type  = anomaly_data.get("fault_type") or anomaly_data.get("anomaly_type") or "Anomalie Critique"
+            desc       = anomaly_data.get("remarks") or anomaly_data.get("fault_description") or ""
+            decl_name  = anomaly_data.get("technician_name") or "Technicien"
+            decl_mat   = anomaly_data.get("technician_mat") or ""
+            shift      = anomaly_data.get("shift") or ""
+            start_time = datetime.datetime.now().strftime("%Y-%m-%d %H:%M")
+            url_link   = f"{base_url.rstrip('/')}/interventions/{code}" if code else f"{base_url.rstrip('/')}/interventions"
+
+            subject = f"🚨 [ANOMALIE CRITIQUE] {mach_id} ({grp_name}) — {anom_type}"
+
+            body_text = (
+                f"ALERTE ANOMALIE CRITIQUE DÉMARRÉE\n"
+                f"==================================\n"
+                f"Code       : {code or 'N/A'}\n"
+                f"Équipement : {mach_id} — {mach_name}\n"
+                f"Groupe     : {grp_name}\n"
+                f"Type       : {anom_type}\n"
+                f"Description: {desc}\n"
+                f"Déclarant  : {decl_name} ({decl_mat}) · Shift {shift}\n"
+                f"Date       : {start_time}\n"
+                f"Lien Web   : {url_link}\n"
+            )
+
+            body_html = f"""
+            <div style="max-width:600px; margin:0 auto; font-family:'Segoe UI',Roboto,Helvetica,Arial,sans-serif; border:1px solid #FECACA; border-radius:12px; overflow:hidden; background:#FFFFFF;">
+                <div style="background:linear-gradient(135deg, #991B1B 0%, #DC2626 100%); padding:22px 28px; color:#FFFFFF;">
+                    <span style="font-size:11px; font-weight:800; letter-spacing:1.4px; text-transform:uppercase; opacity:0.9;">SEBN-TN Maintenance — Alerte Anomalie</span>
+                    <h2 style="margin:8px 0 4px; font-size:20px; font-weight:800;">🚨 Anomalie Signalée : {mach_id}</h2>
+                    <div style="font-size:13px; opacity:0.95;">{anom_type} · Groupe : <strong>{grp_name}</strong></div>
+                </div>
+                <div style="padding:24px 28px;">
+                    <table style="width:100%; border-collapse:collapse; font-size:13px; color:#1E293B; margin-bottom:20px;">
+                        <tr style="border-bottom:1px solid #F1F5F9;">
+                            <td style="padding:8px 0; color:#64748B; width:35%;">Référence</td>
+                            <td style="padding:8px 0; font-weight:700; font-family:monospace;">{code or '—'}</td>
+                        </tr>
+                        <tr style="border-bottom:1px solid #F1F5F9;">
+                            <td style="padding:8px 0; color:#64748B;">Équipement</td>
+                            <td style="padding:8px 0; font-weight:700;">{mach_id} — {mach_name}</td>
+                        </tr>
+                        <tr style="border-bottom:1px solid #F1F5F9;">
+                            <td style="padding:8px 0; color:#64748B;">Groupe / Ligne</td>
+                            <td style="padding:8px 0; font-weight:600;">{grp_name}</td>
+                        </tr>
+                        <tr style="border-bottom:1px solid #F1F5F9;">
+                            <td style="padding:8px 0; color:#64748B;">Description</td>
+                            <td style="padding:8px 0; font-weight:600; color:#991B1B;">{desc}</td>
+                        </tr>
+                        <tr>
+                            <td style="padding:8px 0; color:#64748B;">Signalée par</td>
+                            <td style="padding:8px 0; font-weight:600;">{decl_name} ({decl_mat}) · Shift {shift} à {start_time}</td>
+                        </tr>
+                    </table>
+                    <div style="text-align:center; margin:20px 0 6px;">
+                        <a href="{url_link}" style="background:#DC2626; color:#FFFFFF; padding:12px 26px; border-radius:8px; text-decoration:none; font-weight:700; font-size:13.5px; display:inline-block;">
+                            Consulter l'Anomalie sur le Portail &rarr;
+                        </a>
+                    </div>
+                </div>
+                <div style="background:#FEF2F2; border-top:1px solid #FECACA; padding:12px 28px; font-size:11px; color:#991B1B; text-align:center;">
+                    Notification automatique envoyée à tous les utilisateurs — SEBN-TN Maintenance
+                </div>
+            </div>
+            """
+
+            ok, send_msg = send_email_core(
+                smtp_server=host,
+                smtp_port=port,
+                security=sec,
+                sender_email=sender,
+                app_password=pw,
+                recipients=recip_list,
+                subject=subject,
+                body_text=body_text,
+                body_html=body_html,
+            )
+            if ok:
+                logger.info(f"[Anomaly Email] Envoyé à {len(recip_list)} destinataire(s) pour {code or mach_id}.")
+            else:
+                logger.warning(f"[Anomaly Email] Échec envoi: {send_msg}")
+        except Exception as ex:
+            logger.error(f"[Anomaly Email] Erreur asynchrone {code}: {ex}")
 
     threading.Thread(target=_run, daemon=True).start()
 

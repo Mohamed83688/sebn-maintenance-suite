@@ -1,0 +1,374 @@
+{% extends "base.html" %}
+{% block title %}Alertes &amp; Suivi Examens — SEBN-TN{% endblock %}
+{% block page_title %}Alertes Éligibilité &amp; Suivi Examens{% endblock %}
+{% block page_subtitle %}Suivi des délais de passage entre niveaux, rattrapages (&lt; {{ policy.pass_threshold_pct }}%) et formations obligatoires (&lt; {{ policy.retake_min_pct }}%){% endblock %}
+
+{% block topbar_actions %}
+<a href="{{ url_for('training') }}" class="btn btn-glass btn-sm">
+    <i class="fa-solid fa-arrow-left"></i> Formation &amp; Techs
+</a>
+<a href="{{ url_for('admin') }}#exams" class="btn btn-primary btn-sm">
+    <i class="fa-solid fa-sliders"></i> Configurer Pourcentages &amp; Délais
+</a>
+{% endblock %}
+
+{% block extra_css %}
+<style>
+.tier-pill {
+    display: inline-flex; align-items: center; gap: 6px;
+    padding: 4px 11px; border-radius: 20px; font-size: 11px; font-weight: 800;
+}
+.tier-eligible { background: #FEF2F2; color: #B91C1C; border: 1px solid #FECACA; }
+.tier-soon     { background: #FFFBEB; color: #B45309; border: 1px solid #FDE68A; }
+.tier-wait     { background: #F1F5F9; color: #475569; border: 1px solid #CBD5E1; }
+.tier-retake   { background: #FFFBEB; color: #B45309; border: 1px solid #FDE68A; }
+.tier-training { background: #FEF2F2; color: #B91C1C; border: 1px solid #FECACA; }
+.tier-done     { background: #ECFDF5; color: #047857; border: 1px solid #A7F3D0; }
+
+.modal-overlay {
+    position: fixed; inset: 0;
+    background: rgba(15, 23, 42, 0.55);
+    backdrop-filter: blur(4px);
+    z-index: 9999;
+    display: none; align-items: center; justify-content: center; padding: 20px;
+}
+.modal-overlay.open { display: flex; }
+.modal-card {
+    background: #FFFFFF; border-radius: 14px;
+    width: 100%; max-width: 520px; padding: 24px;
+    max-height: calc(100vh - 40px); overflow-y: auto;
+    box-shadow: 0 20px 25px -5px rgba(0,0,0,0.18);
+}
+</style>
+{% endblock %}
+
+{% block content %}
+<div class="animate-up">
+
+    {% set eligible_now = eligibility|selectattr('eligibility_status', 'equalto', 'ELIGIBLE')|list %}
+    {% set due_soon = eligibility|selectattr('eligibility_status', 'equalto', 'DUE_SOON')|list %}
+    {% set pending_retakes = followups|selectattr('status', 'equalto', 'PENDING')|list %}
+
+    <!-- KPI Summary -->
+    <div class="kpi-grid-3" style="margin-bottom:24px;">
+        <div class="card kpi-card">
+            <div class="kpi-icon" style="background:#FEE2E2; color:#B91C1C;">
+                <i class="fa-solid fa-bell"></i>
+            </div>
+            <div class="kpi-data">
+                <div class="kpi-value">{{ eligible_now|length }}</div>
+                <div class="kpi-label">Techniciens Éligibles Maintenant</div>
+            </div>
+        </div>
+        <div class="card kpi-card">
+            <div class="kpi-icon" style="background:#FEF3C7; color:#B45309;">
+                <i class="fa-solid fa-calendar-day"></i>
+            </div>
+            <div class="kpi-data">
+                <div class="kpi-value">{{ pending_retakes|length }}</div>
+                <div class="kpi-label">Dates / Formations à Planifier</div>
+            </div>
+        </div>
+        <div class="card kpi-card">
+            <div class="kpi-icon" style="background:#EEF2FF; color:#2E008B;">
+                <i class="fa-solid fa-percent"></i>
+            </div>
+            <div class="kpi-data">
+                <div class="kpi-value" style="font-size:18px;">
+                    &ge; {{ policy.pass_threshold_pct }}% / {{ policy.retake_min_pct }}%
+                </div>
+                <div class="kpi-label">Seuils Réussite / Formation Obligatoire</div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Current Policy Strip -->
+    <div class="card" style="padding:14px 20px; margin-bottom:24px; background:#FAFAFA; display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:12px;">
+        <div style="font-size:12px; color:var(--text-sec); display:flex; flex-wrap:wrap; gap:14px; align-items:center;">
+            <span><strong style="color:var(--text);">Délais :</strong></span>
+            <span>0→1 : <strong>{{ policy.delay_0_to_1_months }} mois</strong></span>
+            <span>1→2 : <strong>{{ policy.delay_1_to_2_months }} mois</strong></span>
+            <span>2→3 : <strong>{{ policy.delay_2_to_3_months }} mois</strong></span>
+            <span>3→4 : <strong>{{ policy.delay_3_to_4_months }} mois</strong></span>
+            <span>4→5 : <strong>{{ policy.delay_4_to_5_months }} mois</strong></span>
+        </div>
+        <div style="font-size:12px; color:var(--text-sec); display:flex; gap:12px; flex-wrap:wrap;">
+            <span class="tier-pill tier-done">&ge; {{ policy.pass_threshold_pct }}% Validé</span>
+            <span class="tier-pill tier-retake">{{ policy.retake_min_pct }}%–{{ policy.pass_threshold_pct - 1 }}% Rattrapage (Date)</span>
+            <span class="tier-pill tier-training">&lt; {{ policy.retake_min_pct }}% Formation + Examen ultérieur</span>
+        </div>
+    </div>
+
+    <!-- Section 1: Exam Followups (Retake Date & Training Required) -->
+    <div class="card" style="padding:0; overflow:hidden; margin-bottom:24px;">
+        <div style="padding:16px 20px; border-bottom:1px solid var(--border); display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px; background:#FAFAFA;">
+            <div style="font-weight:700; font-size:14px; color:var(--text);">
+                <i class="fa-solid fa-calendar-check" style="color:#D97706; margin-right:6px;"></i>
+                Suivi des Échecs — Dates de Repassage (&lt; {{ policy.pass_threshold_pct }}%) &amp; Formations (&lt; {{ policy.retake_min_pct }}%)
+            </div>
+            <span class="badge badge-warning">{{ followups|length }} dossier(s)</span>
+        </div>
+
+        {% if followups %}
+        <div style="overflow-x:auto;">
+            <table class="data-table">
+                <thead>
+                    <tr>
+                        <th>Technicien</th>
+                        <th>Examen</th>
+                        <th style="text-align:center;">Score</th>
+                        <th>Décision Requise</th>
+                        <th>Planification Admin</th>
+                        <th>Statut</th>
+                        <th style="text-align:right;">Actions</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    {% for f in followups %}
+                    <tr>
+                        <td>
+                            <strong>{{ f.tech_name }}</strong>
+                            <div style="font-size:11px; color:var(--text-sec);">{{ f.tech_mat or '—' }} · Shift {{ f.tech_shift or 'A' }}</div>
+                        </td>
+                        <td>
+                            <div style="font-weight:600;">{{ f.exam_title }}</div>
+                            <div style="font-size:11px; color:var(--text-sec);">{{ f.target_level }} · {{ (f.submitted_at or '')[:10] }}</div>
+                        </td>
+                        <td style="text-align:center;">
+                            <strong style="font-size:14px; color:{% if f.rate_outcome == 'TRAINING_REQUIRED' %}#B91C1C{% else %}#B45309{% endif %};">
+                                {{ f.percentage }}%
+                            </strong>
+                        </td>
+                        <td>
+                            {% if f.rate_outcome == 'TRAINING_REQUIRED' %}
+                            <span class="tier-pill tier-training">
+                                <i class="fa-solid fa-chalkboard-user"></i> Formation + Examen ultérieur (&lt; {{ policy.retake_min_pct }}%)
+                            </span>
+                            {% else %}
+                            <span class="tier-pill tier-retake">
+                                <i class="fa-solid fa-calendar-plus"></i> Repassage Examen (&lt; {{ policy.pass_threshold_pct }}%)
+                            </span>
+                            {% endif %}
+                        </td>
+                        <td style="font-size:12px;">
+                            {% if f.training_title %}
+                            <div><i class="fa-solid fa-book" style="color:#7C3AED;"></i> <strong>{{ f.training_title }}</strong> {% if f.training_date %}({{ f.training_date }}){% endif %}</div>
+                            {% endif %}
+                            {% if f.retake_date %}
+                            <div><i class="fa-regular fa-calendar" style="color:#0284C7;"></i> Repassage : <strong>{{ f.retake_date }}</strong></div>
+                            {% endif %}
+                            {% if f.admin_notes %}
+                            <div style="font-size:11px; color:var(--text-sec); font-style:italic;">{{ f.admin_notes }}</div>
+                            {% endif %}
+                            {% if not f.training_title and not f.retake_date %}
+                            <span style="color:#94A3B8; font-style:italic;">En attente de décision Admin</span>
+                            {% endif %}
+                        </td>
+                        <td>
+                            {% if f.status == 'COMPLETED' %}
+                            <span class="tier-pill tier-done"><i class="fa-solid fa-check"></i> Validé</span>
+                            {% elif f.status == 'TRAINING_PLANNED' %}
+                            <span class="tier-pill tier-training"><i class="fa-solid fa-calendar-check"></i> Formation Planifiée</span>
+                            {% elif f.status == 'SCHEDULED' %}
+                            <span class="tier-pill tier-soon"><i class="fa-solid fa-clock"></i> Date Fixée</span>
+                            {% else %}
+                            <span class="badge badge-danger">À Planifier</span>
+                            {% endif %}
+                        </td>
+                        <td style="text-align:right;">
+                            <div style="display:flex; justify-content:flex-end; gap:6px; flex-wrap:wrap;">
+                                {% if f.status != 'COMPLETED' %}
+                                <button type="button" class="btn btn-primary btn-xs"
+                                        onclick="openScheduleFollowupModal({{ f.id }}, '{{ f.tech_name|e }}', '{{ f.exam_title|e }}', '{{ f.rate_outcome }}', '{{ f.retake_date or '' }}', '{{ (f.training_title or '')|e }}', '{{ f.training_date or '' }}', '{{ (f.admin_notes or '')|e }}')">
+                                    <i class="fa-solid fa-calendar-days"></i> Planifier
+                                </button>
+                                {% endif %}
+                                <a href="{{ url_for('exam_result_view', attempt_id=f.attempt_id) }}" class="btn btn-glass btn-xs">
+                                    <i class="fa-solid fa-eye"></i> Résultat
+                                </a>
+                                <form method="POST" action="{{ url_for('exam_start', exam_id=f.exam_id) }}" style="margin:0;">
+                                    <input type="hidden" name="technician_id" value="{{ f.user_id }}">
+                                    <button type="submit" class="btn btn-success btn-xs" title="Relancer l'examen maintenant">
+                                        <i class="fa-solid fa-play"></i>
+                                    </button>
+                                </form>
+                            </div>
+                        </td>
+                    </tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
+        {% else %}
+        <div style="padding:36px; text-align:center; color:var(--text-sec); font-size:13px;">
+            <i class="fa-solid fa-circle-check" style="font-size:32px; color:#10B981; display:block; margin-bottom:10px;"></i>
+            Aucun rattrapage ou formation en attente de planification.
+        </div>
+        {% endif %}
+    </div>
+
+    <!-- Section 2: Level Transition Eligibility Alerts -->
+    <div class="card" style="padding:0; overflow:hidden;">
+        <div style="padding:16px 20px; border-bottom:1px solid var(--border); display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px; background:#FAFAFA;">
+            <div style="font-weight:700; font-size:14px; color:var(--text);">
+                <i class="fa-solid fa-hourglass-end" style="color:var(--primary); margin-right:6px;"></i>
+                Éligibilité au Passage de Niveau (Délais par Niveau)
+            </div>
+            <span class="badge badge-info">{{ eligibility|length }} technicien(s) suivi(s)</span>
+        </div>
+
+        {% if eligibility %}
+        <div style="overflow-x:auto;">
+            <table class="data-table">
+                <thead>
+                    <tr>
+                        <th>Technicien</th>
+                        <th>Niveau Actuel → Cible</th>
+                        <th>Délai Requis</th>
+                        <th>Date Référence</th>
+                        <th>Échéance Examen</th>
+                        <th>Statut</th>
+                        <th style="text-align:right;">Action</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    {% for e in eligibility %}
+                    <tr>
+                        <td>
+                            <a href="{{ url_for('technician_profile_view', user_id=e.user_id) }}" style="font-weight:700; color:var(--text); text-decoration:none;">
+                                {{ e.name }}
+                            </a>
+                            <div style="font-size:11px; color:var(--text-sec);">{{ e.matricule or '—' }} · Shift {{ e.shift }}</div>
+                        </td>
+                        <td>
+                            <strong>{{ e.current_level }}</strong>
+                            <i class="fa-solid fa-arrow-right" style="margin:0 5px; font-size:10px; color:var(--primary);"></i>
+                            <span style="font-weight:800; color:var(--primary);">{{ e.next_level }} ({{ e.next_description }})</span>
+                        </td>
+                        <td style="font-weight:700;">{{ e.required_months }} mois</td>
+                        <td style="font-size:12px;">{{ e.since_date_fr }}</td>
+                        <td style="font-size:12px; font-weight:700;">{{ e.due_date_fr }}</td>
+                        <td>
+                            {% if e.eligibility_status == 'ELIGIBLE' %}
+                            <span class="tier-pill tier-eligible">
+                                <i class="fa-solid fa-bell"></i> À passer maintenant{% if e.days_overdue > 0 %} (+{{ e.days_overdue }}j){% endif %}
+                            </span>
+                            {% elif e.eligibility_status == 'DUE_SOON' %}
+                            <span class="tier-pill tier-soon">
+                                <i class="fa-solid fa-clock"></i> Dans {{ e.days_remaining }} j
+                            </span>
+                            {% else %}
+                            <span class="tier-pill tier-wait">
+                                Dans {{ e.days_remaining }} j
+                            </span>
+                            {% endif %}
+                        </td>
+                        <td style="text-align:right;">
+                            {% if e.recommended_exam %}
+                            <form method="POST" action="{{ url_for('exam_start', exam_id=e.recommended_exam.id) }}" style="margin:0; display:inline;">
+                                <input type="hidden" name="technician_id" value="{{ e.user_id }}">
+                                <button type="submit" class="btn btn-primary btn-xs">
+                                    <i class="fa-solid fa-play"></i> Passer {{ e.next_level }}
+                                </button>
+                            </form>
+                            {% else %}
+                            <a href="{{ url_for('tech_progression', user_id=e.user_id) }}" class="btn btn-glass btn-xs">
+                                <i class="fa-solid fa-stairs"></i> Progression
+                            </a>
+                            {% endif %}
+                        </td>
+                    </tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
+        {% else %}
+        <div style="padding:36px; text-align:center; color:var(--text-sec); font-size:13px;">
+            Aucun technicien actif à suivre.
+        </div>
+        {% endif %}
+    </div>
+</div>
+
+<!-- Modal Planifier Repassage / Formation -->
+<div id="scheduleFollowupModal" class="modal-overlay">
+    <div class="modal-card">
+        <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:16px; padding-bottom:12px; border-bottom:1px solid var(--border);">
+            <h3 style="margin:0; font-size:16px; font-weight:800;">
+                <i class="fa-solid fa-calendar-check" style="color:var(--primary); margin-right:6px;"></i>
+                Planifier Suivi Examen
+            </h3>
+            <button type="button" onclick="document.getElementById('scheduleFollowupModal').classList.remove('open')"
+                    style="background:none; border:none; font-size:18px; color:var(--text-sec); cursor:pointer;">
+                <i class="fa-solid fa-xmark"></i>
+            </button>
+        </div>
+
+        <form id="scheduleFollowupForm" method="POST" action="">
+            <div style="background:#F8FAFC; border:1px solid var(--border); border-radius:8px; padding:12px; margin-bottom:16px; font-size:12.5px;">
+                <div>Technicien : <strong id="sf-tech-name">—</strong></div>
+                <div>Examen : <strong id="sf-exam-name">—</strong></div>
+                <div id="sf-outcome-desc" style="margin-top:4px; font-weight:700;"></div>
+            </div>
+
+            <div id="sf-training-fields" style="display:none;">
+                <div class="form-group">
+                    <label class="form-label">Formation Obligatoire à Suivre *</label>
+                    <input type="text" name="training_title" id="sf-training-title" class="form-control"
+                           placeholder="Ex: Atelier CSwin Hardware / Coaching Vacuum...">
+                </div>
+                <div class="form-group">
+                    <label class="form-label">Date de Formation</label>
+                    <input type="date" name="training_date" id="sf-training-date" class="form-control" value="{{ today }}">
+                </div>
+            </div>
+
+            <div class="form-group">
+                <label class="form-label" id="sf-retake-label">Date de Repassage de l'Examen *</label>
+                <input type="date" name="retake_date" id="sf-retake-date" class="form-control" value="{{ today }}">
+            </div>
+
+            <div class="form-group">
+                <label class="form-label">Notes / Consignes</label>
+                <textarea name="admin_notes" id="sf-notes" class="form-control" rows="2" placeholder="Consignes pour le technicien..."></textarea>
+            </div>
+
+            <div style="display:flex; justify-content:flex-end; gap:10px; padding-top:14px; border-top:1px solid var(--border);">
+                <button type="button" class="btn btn-glass" onclick="document.getElementById('scheduleFollowupModal').classList.remove('open')">Annuler</button>
+                <button type="submit" class="btn btn-primary"><i class="fa-solid fa-floppy-disk"></i> Enregistrer &amp; Notifier</button>
+            </div>
+        </form>
+    </div>
+</div>
+{% endblock %}
+
+{% block extra_js %}
+<script>
+function openScheduleFollowupModal(fid, techName, examTitle, outcome, retakeDate, trainingTitle, trainingDate, notes) {
+    const form = document.getElementById('scheduleFollowupForm');
+    form.action = `/training/followups/${fid}/schedule`;
+    document.getElementById('sf-tech-name').textContent = techName;
+    document.getElementById('sf-exam-name').textContent = examTitle;
+    document.getElementById('sf-retake-date').value = retakeDate || '{{ today }}';
+    document.getElementById('sf-training-title').value = trainingTitle || '';
+    document.getElementById('sf-training-date').value = trainingDate || '{{ today }}';
+    document.getElementById('sf-notes').value = notes || '';
+
+    const trainingBox = document.getElementById('sf-training-fields');
+    const outDesc = document.getElementById('sf-outcome-desc');
+    const retakeLbl = document.getElementById('sf-retake-label');
+    if (outcome === 'TRAINING_REQUIRED') {
+        trainingBox.style.display = 'block';
+        outDesc.innerHTML = '<span style="color:#B91C1C;">Score &lt; {{ policy.retake_min_pct }}% : Formation obligatoire requise puis repassage ultérieur</span>';
+        retakeLbl.textContent = "Date du Repassage Ultérieur (après formation)";
+        document.getElementById('sf-retake-date').required = false;
+    } else {
+        trainingBox.style.display = 'none';
+        outDesc.innerHTML = '<span style="color:#B45309;">Score entre {{ policy.retake_min_pct }}% et {{ policy.pass_threshold_pct - 1 }}% : Choisir une date de repassage</span>';
+        retakeLbl.textContent = "Date de Repassage de l'Examen *";
+        document.getElementById('sf-retake-date').required = true;
+    }
+    document.getElementById('scheduleFollowupModal').classList.add('open');
+}
+</script>
+{% endblock %}

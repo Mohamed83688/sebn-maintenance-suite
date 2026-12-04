@@ -144,8 +144,9 @@ def adapt_sql_dialect(sql: str) -> str:
     # 5. AUTOINCREMENT -> AUTO_INCREMENT
     cleaned = re.sub(r"(?i)\bAUTOINCREMENT\b", "AUTO_INCREMENT", cleaned)
 
-    # 6. datetime('now') -> NOW()
+    # 6. datetime('now') -> NOW() & STRFTIME('%Y-%m', x) -> DATE_FORMAT(x, '%Y-%m')
     cleaned = re.sub(r"(?i)datetime\s*\(\s*'now'\s*\)", "NOW()", cleaned)
+    cleaned = re.sub(r"(?i)STRFTIME\s*\(\s*'([^']+)'\s*,\s*([^)]+)\)", r"DATE_FORMAT(\2, '\1')", cleaned)
 
     # 7. INSERT OR REPLACE INTO -> REPLACE INTO / INSERT OR IGNORE -> INSERT IGNORE
     cleaned = re.sub(r"(?i)\bINSERT\s+OR\s+REPLACE\s+INTO\b", "REPLACE INTO", cleaned)

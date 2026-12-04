@@ -55,12 +55,100 @@
     color: var(--text-sec) !important;
     cursor: not-allowed;
 }
+.sap-combo-wrap { position: relative; }
+.sap-combo-input-row {
+    position: relative;
+    display: flex;
+    align-items: center;
+}
+.sap-combo-input-row .sap-search-inp {
+    padding-left: 36px;
+    padding-right: 68px;
+}
+.sap-combo-actions {
+    position: absolute;
+    right: 8px;
+    top: 50%;
+    transform: translateY(-50%);
+    display: flex;
+    align-items: center;
+    gap: 4px;
+}
+.sap-combo-icon-btn {
+    background: #F1F5F9;
+    border: 1px solid var(--border);
+    color: var(--text-sec);
+    border-radius: 6px;
+    width: 26px;
+    height: 26px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+    font-size: 11px;
+}
+.sap-combo-icon-btn:hover { background: #E2E8F0; color: var(--text); }
+.sap-combo-dropdown {
+    display: none;
+    position: absolute;
+    left: 0;
+    right: 0;
+    top: calc(100% + 4px);
+    background: #FFFFFF;
+    border: 1px solid var(--border-h);
+    border-radius: 10px;
+    box-shadow: 0 12px 28px rgba(15, 23, 42, 0.14);
+    max-height: 280px;
+    overflow-y: auto;
+    z-index: 60;
+}
+.sap-combo-dropdown.open { display: block; }
+.sap-combo-item {
+    padding: 9px 12px;
+    border-bottom: 1px solid #F1F5F9;
+    cursor: pointer;
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 10px;
+    font-size: 12.5px;
+}
+.sap-combo-item:last-child { border-bottom: none; }
+.sap-combo-item:hover,
+.sap-combo-item.active { background: #F5F3FF; }
+.sap-combo-code {
+    font-family: 'JetBrains Mono', monospace;
+    font-weight: 700;
+    font-size: 12px;
+    color: #5B21B6;
+    background: #EDE9FE;
+    padding: 2px 8px;
+    border-radius: 6px;
+    white-space: nowrap;
+}
+.sap-combo-selected-pill {
+    display: none;
+    margin-top: 7px;
+    padding: 7px 11px;
+    border-radius: 8px;
+    background: #F5F3FF;
+    border: 1px solid #DDD6FE;
+    color: #4C1D95;
+    font-size: 12px;
+    font-weight: 600;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+}
+.sap-combo-selected-pill.show { display: flex; }
 </style>
 {% endblock %}
 
 {% block content %}
 <div class="form-card animate-up">
-    <form method="POST" action="{{ url_for('intervention_form') }}">
+    <form id="intervention-form" method="POST" action="{{ url_for('intervention_form') }}" novalidate>
+        <div id="intervention-client-error" role="alert"
+             style="display:none; background:#FEF2F2; color:#991B1B; border:1px solid #FECACA; border-radius:8px; padding:10px 14px; font-size:12.5px; font-weight:700; margin-bottom:16px;"></div>
         <!-- Machine Section -->
         <div class="form-section-title">
             <i class="fa-solid fa-industry"></i> Machine &amp; Localisation
@@ -128,17 +216,38 @@
             </div>
         </div>
 
-        <!-- Code ASP -->
+        <!-- Code SAP (Searchable by SAP TN30 Number / Reference / Name) -->
         <div class="form-group">
-            <label class="form-label">Code ASP (Optionnel)</label>
-            <div class="input-with-icon">
-                <i class="input-icon fa-solid fa-tag"></i>
-                <select name="asp_code" class="form-control">
-                    <option value="">Aucun code ASP</option>
-                    {% for c in asp_codes %}
-                    <option value="{{ c.code }}">{{ c.code }} — {{ c.description }}</option>
-                    {% endfor %}
-                </select>
+            <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:6px; gap:8px;">
+                <label class="form-label" style="margin-bottom:0;">N° SAP (SAP TN30) / Équipement (Optionnel)</label>
+                {% if is_admin %}
+                <a href="{{ url_for('admin') }}#sap" style="font-size:11.5px; font-weight:700; color:var(--primary); text-decoration:none;">
+                    <i class="fa-solid fa-sliders"></i> Ajouter / Supprimer SAP
+                </a>
+                {% endif %}
+            </div>
+            <input type="hidden" name="sap_code" id="sap_code_value" value="{{ form_data.get('sap_code', '') }}">
+            <div class="sap-combo-wrap" id="sap-combo-wrap">
+                <div class="sap-combo-input-row">
+                    <i class="input-icon fa-solid fa-magnifying-glass"></i>
+                    <input type="text" id="sap_search_input" class="form-control sap-search-inp" autocomplete="off"
+                           placeholder="Rechercher par N° SAP (ex: 11374), référence ou désignation...">
+                    <div class="sap-combo-actions">
+                        <button type="button" id="sap_clear_btn" class="sap-combo-icon-btn" title="Effacer le code SAP" onclick="clearSapSelection()" style="display:none;">
+                            <i class="fa-solid fa-xmark"></i>
+                        </button>
+                        <button type="button" id="sap_toggle_btn" class="sap-combo-icon-btn" title="Afficher la liste SAP" onclick="toggleSapDropdown()">
+                            <i class="fa-solid fa-chevron-down"></i>
+                        </button>
+                    </div>
+                </div>
+                <div class="sap-combo-dropdown" id="sap_combo_dropdown" role="listbox"></div>
+            </div>
+            <div class="sap-combo-selected-pill" id="sap_selected_pill">
+                <span id="sap_selected_label"></span>
+                <button type="button" onclick="clearSapSelection()" style="background:none; border:none; color:#7C3AED; font-weight:700; cursor:pointer; font-size:11.5px;">
+                    <i class="fa-solid fa-xmark"></i> Retirer
+                </button>
             </div>
         </div>
 
@@ -151,16 +260,16 @@
                 <label class="form-label">Technicien</label>
                 <div class="input-with-icon">
                     <i class="input-icon fa-solid fa-user"></i>
-                    <input type="text" name="technician_name" class="form-control {% if role != 'admin' %}readonly-field{% endif %}"
-                           value="{{ session.get('name','') }}" {% if role != 'admin' %}readonly{% endif %} required>
+                    <input type="text" name="technician_name" class="form-control {% if not is_admin %}readonly-field{% endif %}"
+                           value="{{ session.get('name','') }}" {% if not is_admin %}readonly{% endif %} required>
                 </div>
             </div>
             <div class="form-group">
                 <label class="form-label">Matricule</label>
                 <div class="input-with-icon">
                     <i class="input-icon fa-solid fa-id-card"></i>
-                    <input type="text" name="technician_mat" class="form-control {% if role != 'admin' %}readonly-field{% endif %}"
-                           value="{{ session.get('matricule','') }}" {% if role != 'admin' %}readonly{% endif %} required>
+                    <input type="text" name="technician_mat" class="form-control {% if not is_admin %}readonly-field{% endif %}"
+                           value="{{ session.get('matricule','') }}" {% if not is_admin %}readonly{% endif %}>
                 </div>
             </div>
         </div>
@@ -186,7 +295,7 @@
             <a href="{{ url_for('interventions') }}" class="btn btn-secondary">
                 <i class="fa-solid fa-arrow-left"></i> Annuler
             </a>
-            <button type="submit" class="btn btn-danger btn-lg">
+            <button type="submit" id="btn-submit-intervention" class="btn btn-danger btn-lg">
                 <i class="fa-solid fa-bolt"></i> Enregistrer l'Intervention
             </button>
         </div>
@@ -196,6 +305,37 @@
 
 {% block extra_js %}
 <script>
+const intForm = document.getElementById('intervention-form');
+const intErrBox = document.getElementById('intervention-client-error');
+const intSubmitBtn = document.getElementById('btn-submit-intervention');
+if (intForm) {
+    intForm.addEventListener('submit', function(e) {
+        if (intErrBox) intErrBox.style.display = 'none';
+        const machEl = document.getElementById('machine-select');
+        const descEl = intForm.querySelector('[name="fault_description"]');
+        let msg = '';
+        if (!machEl || !machEl.value.trim()) {
+            msg = "Veuillez sélectionner une machine.";
+            if (machEl) machEl.focus();
+        } else if (!descEl || !descEl.value.trim()) {
+            msg = "Veuillez décrire la panne constatée.";
+            if (descEl) descEl.focus();
+        }
+        if (msg) {
+            e.preventDefault();
+            if (intErrBox) {
+                intErrBox.innerHTML = '<i class="fa-solid fa-circle-exclamation"></i> ' + msg;
+                intErrBox.style.display = 'block';
+                intErrBox.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+            }
+            return;
+        }
+        if (intSubmitBtn) {
+            intSubmitBtn.disabled = true;
+            intSubmitBtn.innerHTML = '<i class="fa-solid fa-spinner fa-spin"></i> Enregistrement...';
+        }
+    });
+}
 function selectFault(type, btn) {
     document.querySelectorAll('.fault-type-btn').forEach(b => b.classList.remove('active'));
     btn.classList.add('active');
@@ -257,6 +397,191 @@ if (machineSelect) {
 // Auto-filter on load if group was already selected
 if (groupSelect && groupSelect.value.trim()) {
     filterMachinesByGroup(groupSelect.value.trim());
+}
+
+// ── Searchable SAP Number Combobox (SAP TN30 / Référence / Désignation) ──
+const SAP_CATALOG = [
+    {% for c in asp_codes %}
+    {
+        code: {{ c.code | tojson }},
+        reference: {{ (c.reference or '') | tojson }},
+        description: {{ (c.description or '') | tojson }},
+        machine_id: {{ (c.machine_id or '') | tojson }}
+    }{% if not loop.last %},{% endif %}
+    {% endfor %}
+];
+
+const sapHidden = document.getElementById('sap_code_value');
+const sapSearchInp = document.getElementById('sap_search_input');
+const sapDropdown = document.getElementById('sap_combo_dropdown');
+const sapClearBtn = document.getElementById('sap_clear_btn');
+const sapPill = document.getElementById('sap_selected_pill');
+const sapPillLabel = document.getElementById('sap_selected_label');
+const sapWrap = document.getElementById('sap-combo-wrap');
+let sapActiveIndex = -1;
+let sapCurrentMatches = [];
+
+function _escSap(s) {
+    return String(s || '').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
+}
+
+function _formatSapDisplay(item) {
+    let txt = item.code;
+    if (item.description) txt += ' — ' + item.description;
+    if (item.reference) txt += ' (Réf: ' + item.reference + ')';
+    return txt;
+}
+
+function selectSapItem(item) {
+    if (!item) {
+        clearSapSelection();
+        return;
+    }
+    sapHidden.value = item.code;
+    sapSearchInp.value = _formatSapDisplay(item);
+    if (sapClearBtn) sapClearBtn.style.display = 'inline-flex';
+    if (sapPill && sapPillLabel) {
+        sapPillLabel.innerHTML = '<i class="fa-solid fa-barcode"></i> SAP TN30 : <strong>' + _escSap(item.code) + '</strong>' +
+            (item.description ? ' — ' + _escSap(item.description) : '') +
+            (item.reference ? ' <span style="opacity:0.8;">(Réf: ' + _escSap(item.reference) + ')</span>' : '');
+        sapPill.classList.add('show');
+    }
+    closeSapDropdown();
+}
+
+function clearSapSelection() {
+    if (sapHidden) sapHidden.value = '';
+    if (sapSearchInp) sapSearchInp.value = '';
+    if (sapClearBtn) sapClearBtn.style.display = 'none';
+    if (sapPill) sapPill.classList.remove('show');
+    sapActiveIndex = -1;
+    if (sapSearchInp) sapSearchInp.focus();
+}
+
+function _searchSapCatalog(query) {
+    const q = (query || '').trim().toLowerCase();
+    if (!q) return SAP_CATALOG.slice(0, 60);
+    const prefixMatches = [];
+    const codeSubMatches = [];
+    const otherMatches = [];
+    for (let i = 0; i < SAP_CATALOG.length; i++) {
+        const it = SAP_CATALOG[i];
+        const cLow = (it.code || '').toLowerCase();
+        const rLow = (it.reference || '').toLowerCase();
+        const dLow = (it.description || '').toLowerCase();
+        const mLow = (it.machine_id || '').toLowerCase();
+        if (cLow === q || cLow.startsWith(q)) {
+            prefixMatches.push(it);
+        } else if (cLow.includes(q)) {
+            codeSubMatches.push(it);
+        } else if (rLow.includes(q) || dLow.includes(q) || mLow.includes(q)) {
+            otherMatches.push(it);
+        }
+        if (prefixMatches.length + codeSubMatches.length + otherMatches.length >= 120) break;
+    }
+    return prefixMatches.concat(codeSubMatches, otherMatches).slice(0, 60);
+}
+
+function renderSapDropdown(query) {
+    if (!sapDropdown) return;
+    sapCurrentMatches = _searchSapCatalog(query);
+    sapActiveIndex = -1;
+    let html = '<div class="sap-combo-item" onmousedown="event.preventDefault(); clearSapSelection(); closeSapDropdown();">' +
+        '<span style="color:var(--text-dim); font-style:italic;"><i class="fa-solid fa-ban"></i> Aucun code SAP</span></div>';
+    if (!sapCurrentMatches.length) {
+        html += '<div style="padding:14px 12px; text-align:center; color:var(--text-dim); font-size:12px;">Aucun numéro SAP trouvé pour "' + _escSap(query) + '"</div>';
+    } else {
+        html += sapCurrentMatches.map((it, idx) => {
+            const sub = [];
+            if (it.reference) sub.push('Réf: ' + _escSap(it.reference));
+            if (it.machine_id) sub.push('Machine: ' + _escSap(it.machine_id));
+            return `<div class="sap-combo-item" data-idx="${idx}" onmousedown="event.preventDefault(); selectSapItem(sapCurrentMatches[${idx}]);">
+                <div style="min-width:0; flex:1;">
+                    <div style="font-weight:600; color:var(--text);">${_escSap(it.description || it.code)}</div>
+                    ${sub.length ? `<div style="font-size:11px; color:var(--text-dim); margin-top:2px;">${sub.join(' · ')}</div>` : ''}
+                </div>
+                <span class="sap-combo-code">${_escSap(it.code)}</span>
+            </div>`;
+        }).join('');
+    }
+    sapDropdown.innerHTML = html;
+    sapDropdown.classList.add('open');
+}
+
+function closeSapDropdown() {
+    if (sapDropdown) sapDropdown.classList.remove('open');
+    sapActiveIndex = -1;
+}
+
+function toggleSapDropdown() {
+    if (!sapDropdown) return;
+    if (sapDropdown.classList.contains('open')) {
+        closeSapDropdown();
+    } else {
+        const q = sapHidden && sapHidden.value ? '' : (sapSearchInp ? sapSearchInp.value : '');
+        renderSapDropdown(q);
+        if (sapSearchInp) sapSearchInp.focus();
+    }
+}
+
+if (sapSearchInp) {
+    sapSearchInp.addEventListener('focus', function() {
+        const q = sapHidden && sapHidden.value ? '' : this.value;
+        renderSapDropdown(q);
+    });
+    sapSearchInp.addEventListener('input', function() {
+        if (sapHidden) sapHidden.value = '';
+        if (sapPill) sapPill.classList.remove('show');
+        const v = this.value.trim();
+        if (sapClearBtn) sapClearBtn.style.display = v ? 'inline-flex' : 'none';
+        // Auto-bind if user types an exact SAP number
+        const exact = SAP_CATALOG.find(it => (it.code || '').toLowerCase() === v.toLowerCase());
+        if (exact && sapHidden) {
+            sapHidden.value = exact.code;
+        }
+        renderSapDropdown(v);
+    });
+    sapSearchInp.addEventListener('keydown', function(e) {
+        const items = sapDropdown ? sapDropdown.querySelectorAll('.sap-combo-item[data-idx]') : [];
+        if (e.key === 'ArrowDown') {
+            e.preventDefault();
+            if (!sapDropdown.classList.contains('open')) renderSapDropdown(this.value);
+            if (items.length) {
+                sapActiveIndex = Math.min(sapActiveIndex + 1, items.length - 1);
+                items.forEach((el, i) => el.classList.toggle('active', i === sapActiveIndex));
+                items[sapActiveIndex].scrollIntoView({ block: 'nearest' });
+            }
+        } else if (e.key === 'ArrowUp') {
+            e.preventDefault();
+            if (items.length) {
+                sapActiveIndex = Math.max(sapActiveIndex - 1, 0);
+                items.forEach((el, i) => el.classList.toggle('active', i === sapActiveIndex));
+                items[sapActiveIndex].scrollIntoView({ block: 'nearest' });
+            }
+        } else if (e.key === 'Enter' && sapDropdown && sapDropdown.classList.contains('open')) {
+            e.preventDefault();
+            if (sapActiveIndex >= 0 && sapCurrentMatches[sapActiveIndex]) {
+                selectSapItem(sapCurrentMatches[sapActiveIndex]);
+            } else if (sapCurrentMatches.length === 1) {
+                selectSapItem(sapCurrentMatches[0]);
+            }
+        } else if (e.key === 'Escape') {
+            closeSapDropdown();
+        }
+    });
+}
+
+document.addEventListener('click', function(e) {
+    if (sapWrap && !sapWrap.contains(e.target)) {
+        closeSapDropdown();
+    }
+});
+
+// Pre-populate if returning with form_data.sap_code
+if (sapHidden && sapHidden.value) {
+    const pre = SAP_CATALOG.find(it => it.code === sapHidden.value);
+    if (pre) selectSapItem(pre);
+    else sapSearchInp.value = sapHidden.value;
 }
 </script>
 {% endblock %}

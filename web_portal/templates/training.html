@@ -17,6 +17,12 @@
 <a href="{{ url_for('training_cards') }}" class="btn btn-glass btn-sm">
     <i class="fa-solid fa-id-card"></i> Cartes
 </a>
+<a href="{{ url_for('training_followups') }}" class="btn btn-glass btn-sm" style="color:#B45309; border-color:#FDE68A;">
+    <i class="fa-solid fa-bell"></i> Alertes &amp; Suivi{% if (eligible_alerts|default([])|length + pending_followups_count|default(0)) > 0 %} ({{ eligible_alerts|default([])|length + pending_followups_count|default(0) }}){% endif %}
+</a>
+<a href="{{ url_for('resigned_technicians') }}" class="btn btn-glass btn-sm" style="color:#B91C1C; border-color:#FECACA;">
+    <i class="fa-solid fa-user-slash"></i> Démissionnés{% if resigned_count is defined and resigned_count > 0 %} ({{ resigned_count }}){% endif %}
+</a>
 {% endif %}
 {% endblock %}
 
@@ -38,6 +44,7 @@
 .lvl-50  { background: #ECFDF5; color: #065F46; border: 1px solid #A7F3D0; }
 .lvl-75  { background: #FEF3C7; color: #92400E; border: 1px solid #FDE68A; }
 .lvl-100 { background: #F5F3FF; color: #4C1D95; border: 1px solid #DDD6FE; }
+.lvl-5   { background: #FFE4E6; color: #9F1239; border: 1px solid #FECDD3; }
 
 /* Progress bar */
 .prog-bar-wrap { height: 6px; background: #E2E8F0; border-radius: 3px; overflow: hidden; width: 100px; }
@@ -130,6 +137,28 @@
     </div>
 </div>
 
+<!-- Eligibility & Follow-up Notifications Banner -->
+{% set elig_ready = (eligible_alerts|default([]))|selectattr('eligibility_status','equalto','ELIGIBLE')|list %}
+{% if elig_ready or (pending_followups_count|default(0)) > 0 %}
+<div class="card" style="padding:16px 22px; margin-bottom:24px; background:linear-gradient(135deg,#FFFBEB,#FEF2F2); border:1px solid #FDE68A; display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:14px;">
+    <div style="display:flex; align-items:center; gap:14px;">
+        <div style="width:42px; height:42px; border-radius:10px; background:#D97706; color:#fff; display:flex; align-items:center; justify-content:center; font-size:17px; flex-shrink:0;">
+            <i class="fa-solid fa-bell"></i>
+        </div>
+        <div>
+            <div style="font-size:14px; font-weight:800; color:#92400E;">Notifications Formation &amp; Examens</div>
+            <div style="font-size:12px; color:#78350F; margin-top:2px;">
+                {% if elig_ready %}<strong>{{ elig_ready|length }}</strong> technicien(s) doivent passer le niveau suivant ({{ elig_ready[:3]|map(attribute='name')|join(', ') }}{% if elig_ready|length > 3 %}…{% endif %}). {% endif %}
+                {% if pending_followups_count %}<strong>{{ pending_followups_count }}</strong> rattrapage(s) / formation(s) en attente de planification Admin.{% endif %}
+            </div>
+        </div>
+    </div>
+    <a href="{{ url_for('training_followups') }}" class="btn btn-primary btn-sm">
+        <i class="fa-solid fa-calendar-check"></i> Gérer Alertes &amp; Suivis
+    </a>
+</div>
+{% endif %}
+
 <!-- MVP Banner -->
 {% if mvp %}
 <div class="mvp-banner">
@@ -181,7 +210,7 @@
                 {% set lvl = t.technician_level or 'Level 0' %}
                 {% set lvl_idx = t.level_idx | default(0) %}
                 {% set lvl_pct = t.level_pct | default(0) %}
-                {% set lvl_class = 'lvl-0' if ('0' in lvl) else ('lvl-25' if ('25' in lvl or '1' in lvl) else ('lvl-50' if ('50' in lvl or '2' in lvl) else ('lvl-75' if ('75' in lvl or '3' in lvl) else 'lvl-100'))) %}
+                {% set lvl_class = 'lvl-5' if ('5' in lvl and '25' not in lvl and '50' not in lvl and '75' not in lvl) else ('lvl-0' if ('0' in lvl and '50' not in lvl and '100' not in lvl) else ('lvl-25' if ('25' in lvl or '1' in lvl) else ('lvl-50' if ('50' in lvl or '2' in lvl) else ('lvl-75' if ('75' in lvl or '3' in lvl) else 'lvl-100')))) %}
                 <tr class="tech-row" data-search="{{ t.name|lower }} {{ (t.matricule or '')|lower }}">
                     <td>
                         <div style="display:flex; align-items:center; gap:10px;">
@@ -200,7 +229,7 @@
                     </td>
                     <td>
                         <span class="lvl-badge {{ lvl_class }}">
-                            {% if '0' in lvl %}○{% elif '25' in lvl or '1' in lvl %}⬤{% elif '50' in lvl or '2' in lvl %}⬤{% elif '75' in lvl or '3' in lvl %}⬤{% else %}★{% endif %}
+                            {% if '5' in lvl and '25' not in lvl and '50' not in lvl and '75' not in lvl %}🎓{% elif '4' in lvl or '100' in lvl %}★{% elif '0' in lvl and '50' not in lvl and '100' not in lvl %}○{% else %}⬤{% endif %}
                             {{ lvl }}
                         </span>
                         <div style="font-size:10px; color:var(--text-sec); margin-top:3px;">{{ t.level_description or '' }}</div>
@@ -322,15 +351,17 @@ const levelProgressionMap = {
     'Level 1': 'Level 2',
     'Level 2': 'Level 3',
     'Level 3': 'Level 4',
-    'Level 4': 'Level 4',
+    'Level 4': 'Level 5',
+    'Level 5': 'Level 5',
     'LEVEL 1': 'Level 2',
     'LEVEL 2': 'Level 3',
     'LEVEL 3': 'Level 4',
-    'LEVEL 4': 'Level 4',
+    'LEVEL 4': 'Level 5',
+    'LEVEL 5': 'Level 5',
     'LEVEL 25%': 'Level 2',
     'LEVEL 50%': 'Level 3',
     'LEVEL 75%': 'Level 4',
-    'LEVEL 100%': 'Level 4'
+    'LEVEL 100%': 'Level 5'
 };
 
 function openGlobalExamModal() {

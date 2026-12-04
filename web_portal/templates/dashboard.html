@@ -284,6 +284,24 @@
     </div>
 </div>
 
+<!-- HIERARCHICAL GLOBAL FILTER -->
+{% if hierarchy is defined and hierarchy and hierarchy.records %}
+<form method="GET" action="{{ url_for('dashboard') }}" style="margin-bottom:20px;">
+    {% set hf_id = 'hf-dashboard' %}
+    {% include '_hierarchical_filter.html' %}
+    <div style="display:flex; gap:8px; justify-content:flex-end; align-items:center;">
+        {% if hierarchy.has_filter %}
+        <a href="{{ url_for('dashboard') }}" class="btn btn-secondary btn-sm">
+            <i class="fa-solid fa-rotate-left"></i> Réinitialiser
+        </a>
+        {% endif %}
+        <button type="submit" class="btn btn-primary btn-sm">
+            <i class="fa-solid fa-filter"></i> Appliquer le Filtre
+        </button>
+    </div>
+</form>
+{% endif %}
+
 <!-- IMA SECTION -->
 <div style="margin: 28px 0 14px;">
     <div style="display:flex; align-items:center; gap:10px; margin-bottom:14px;">

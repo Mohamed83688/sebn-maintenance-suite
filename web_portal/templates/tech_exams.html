@@ -90,30 +90,63 @@
                 <span style="font-size:11px; font-weight:800; text-transform:uppercase; letter-spacing:2px; color:#E0E7FF; display:block; margin-bottom:6px;">Votre Qualification Actuelle</span>
                 <h2 style="font-size:24px; font-weight:900; margin-bottom:4px; color:#FFFFFF;">{{ user.technician_level or 'Level 0' }}</h2>
                 
-                {% set level_desc = "CSwin Basic Knowledge" %}
-                {% if "0" in (user.technician_level or '') %}
-                    {% set level_desc = "Niveau Initial (Débutant)" %}
-                {% elif "50%" in (user.technician_level or '') or "Level 2" in (user.technician_level or '') %}
-                    {% set level_desc = "CSwin Creation Hardware" %}
-                {% elif "75%" in (user.technician_level or '') or "Level 3" in (user.technician_level or '') %}
-                    {% set level_desc = "CSwin & Brainware & Vacuum" %}
-                {% elif "100%" in (user.technician_level or '') or "Level 4" in (user.technician_level or '') %}
-                    {% set level_desc = "CSwin & Brainware & Vacuum" %}
+                {% set lvl_u = (user.technician_level or 'Level 0') %}
+                {% set level_desc = "Niveau Initial (Non qualifié)" %}
+                {% set pct = 0 %}
+                {% if "Level 5" in lvl_u or "Formateur" in lvl_u %}
+                    {% set level_desc = "Formateur" %}{% set pct = 100 %}
+                {% elif "100%" in lvl_u or "Level 4" in lvl_u %}
+                    {% set level_desc = "Expert" %}{% set pct = 80 %}
+                {% elif "75%" in lvl_u or "Level 3" in lvl_u %}
+                    {% set level_desc = "Compétent" %}{% set pct = 60 %}
+                {% elif "50%" in lvl_u or "Level 2" in lvl_u %}
+                    {% set level_desc = "Intermédiaire" %}{% set pct = 40 %}
+                {% elif "25%" in lvl_u or "Level 1" in lvl_u %}
+                    {% set level_desc = "Débutant" %}{% set pct = 20 %}
                 {% endif %}
                 <p style="font-size:13px; color:#C7D2FE; margin-bottom:18px;">{{ level_desc }}</p>
                 
                 <!-- Progression mini bar -->
-                {% set pct = 0 %}
-                {% if "25%" in (user.technician_level or '') or "Level 1" in (user.technician_level or '') %}{% set pct = 25 %}
-                {% elif "50%" in (user.technician_level or '') or "Level 2" in (user.technician_level or '') %}{% set pct = 50 %}
-                {% elif "75%" in (user.technician_level or '') or "Level 3" in (user.technician_level or '') %}{% set pct = 75 %}
-                {% elif "100%" in (user.technician_level or '') or "Level 4" in (user.technician_level or '') %}{% set pct = 100 %}
-                {% endif %}
                 <div style="background:rgba(255,255,255,0.15); height:8px; border-radius:4px; overflow:hidden; margin-bottom:6px; max-width:320px;">
                     <div style="background:#FFFFFF; width:{{ pct }}%; height:100%; border-radius:4px;"></div>
                 </div>
                 <span style="font-size:11px; color:#E0E7FF; font-weight:600;">Progression globale : {{ pct }}%</span>
             </div>
+
+            {% if my_eligibility %}
+            <div class="card" style="padding:14px 18px; margin-bottom:20px; border-left:4px solid {% if my_eligibility.eligibility_status == 'ELIGIBLE' %}#DC2626{% elif my_eligibility.eligibility_status == 'DUE_SOON' %}#D97706{% else %}#2E008B{% endif %};">
+                <div style="font-size:12px; font-weight:800; color:var(--text);">
+                    <i class="fa-solid fa-hourglass-half" style="color:var(--primary); margin-right:6px;"></i>
+                    Prochain Palier : {{ my_eligibility.next_level }} ({{ my_eligibility.next_description }})
+                </div>
+                <div style="font-size:12px; color:var(--text-sec); margin-top:4px;">
+                    {% if my_eligibility.eligibility_status == 'ELIGIBLE' %}
+                    <strong style="color:#B91C1C;">Vous êtes éligible maintenant !</strong> Le délai de {{ my_eligibility.required_months }} mois depuis {{ my_eligibility.since_date_fr }} est atteint (échéance {{ my_eligibility.due_date_fr }}).
+                    {% else %}
+                    Délai requis : <strong>{{ my_eligibility.required_months }} mois</strong> — Échéance le <strong>{{ my_eligibility.due_date_fr }}</strong> (dans {{ my_eligibility.days_remaining }} jours).
+                    {% endif %}
+                </div>
+            </div>
+            {% endif %}
+
+            {% if my_followups %}
+            {% for mf in my_followups %}
+            <div class="card" style="padding:14px 18px; margin-bottom:16px; background:#FFFBEB; border:1px solid #FDE68A;">
+                <div style="font-size:12.5px; font-weight:800; color:#92400E;">
+                    <i class="fa-solid fa-calendar-check"></i> Suivi Examen : {{ mf.exam_title }} ({{ mf.percentage }}%)
+                </div>
+                <div style="font-size:12px; color:#78350F; margin-top:4px;">
+                    {% if mf.rate_outcome == 'TRAINING_REQUIRED' %}
+                    Formation requise : <strong>{{ mf.training_title or 'En attente de planification Admin' }}</strong>
+                    {% if mf.training_date %} (le {{ mf.training_date }}){% endif %}
+                    · Repassage examen : <strong>{{ mf.retake_date or 'Ultérieurement' }}</strong>
+                    {% else %}
+                    Date de repassage : <strong>{{ mf.retake_date or 'En attente de décision Admin' }}</strong>
+                    {% endif %}
+                </div>
+            </div>
+            {% endfor %}
+            {% endif %}
 
             <!-- Available Exams Section -->
             <h3 style="font-weight:700; font-size:16px; margin-bottom:16px;">

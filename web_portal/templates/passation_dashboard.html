@@ -11,12 +11,12 @@
             <span class="badge badge-primary">
                 <i class="fa-solid fa-handshake"></i> Passation de Shift
             </span>
-            <span class="badge badge-neutral">
+            <span class="badge badge-neutral" id="passation-total-badge">
                 {{ passations|length }} passations enregistrées
             </span>
         </div>
         <div style="display:flex; gap:8px;">
-            {% if session.get('role') in ['OWNER', 'ADMIN', 'admin'] %}
+            {% if is_admin %}
             <a href="{{ url_for('passation_questions') }}" class="btn btn-secondary btn-sm">
                 <i class="fa-solid fa-sliders"></i> Questions de Passation
             </a>
@@ -50,7 +50,7 @@
                 </thead>
                 <tbody>
                     {% for p in passations %}
-                    <tr>
+                    <tr id="passation-row-{{ p.id }}">
                         <td style="text-align:center; color:var(--text-sec);">{{ p.id }}</td>
                         <td>
                             <div style="font-weight:700; color:var(--text);">{{ p.created_at[:10] }}</div>
@@ -72,14 +72,21 @@
                         <td style="text-align:center;">
                             <span class="badge badge-success">{{ p.response_count }} points</span>
                         </td>
-                        <td style="text-align:right;">
-                            <div style="display:flex; justify-content:flex-end; gap:6px;">
+                        <td style="text-align:right; white-space:nowrap;">
+                            <div style="display:flex; justify-content:flex-end; gap:6px; align-items:center;">
                                 <a href="{{ url_for('passation_detail', pass_id=p.id) }}" class="btn btn-secondary btn-xs" title="Consulter">
                                     <i class="fa-solid fa-eye"></i>
                                 </a>
                                 <a href="{{ url_for('passation_export', pass_id=p.id) }}" class="btn btn-primary btn-xs" title="Télécharger Excel">
                                     <i class="fa-solid fa-file-excel"></i>
                                 </a>
+                                {% if is_admin %}
+                                <button type="button" class="btn btn-danger btn-xs"
+                                        title="Supprimer cette passation"
+                                        onclick="openDeletePassationModal({{ p.id }}, '{{ (p.created_at or '')[:16]|replace('T',' ')|e }}', '{{ p.shift|e }}', '{{ (p.target_shift or 'Équipe suivante')|e }}', '{{ (p.technician_name or '')|e }}', '{{ (p.zone_name or 'Toutes zones')|e }}')">
+                                    <i class="fa-solid fa-trash"></i>
+                                </button>
+                                {% endif %}
                             </div>
                         </td>
                     </tr>
@@ -91,4 +98,74 @@
         </div>
     </div>
 </div>
+
+{% if is_admin %}
+<div class="modal-overlay" id="delete-passation-modal">
+    <div class="modal-box" style="max-width:460px;">
+        <div class="modal-close" onclick="closeDeletePassationModal()"><i class="fa-solid fa-xmark"></i></div>
+        <div style="display:flex; align-items:center; gap:12px; margin-bottom:14px;">
+            <div style="width:42px; height:42px; border-radius:10px; background:#FEF2F2; color:#DC2626; display:flex; align-items:center; justify-content:center; font-size:18px;">
+                <i class="fa-solid fa-triangle-exclamation"></i>
+            </div>
+            <div>
+                <h3 style="font-size:16px; font-weight:800; color:var(--text); margin:0;">Supprimer cette passation ?</h3>
+                <p style="font-size:12px; color:var(--text-sec); margin:2px 0 0;">Les comptes techniciens, résultats d'examens et certificats restent intacts.</p>
+            </div>
+        </div>
+        <div style="background:#F8FAFC; border:1px solid var(--border); border-radius:8px; padding:12px 14px; margin-bottom:18px; font-size:12.5px;">
+            <div><strong>Passation :</strong> <span id="del-pass-id" style="font-family:monospace; color:var(--primary); font-weight:700;"></span></div>
+            <div style="margin-top:4px;"><strong>Date :</strong> <span id="del-pass-date"></span></div>
+            <div style="margin-top:4px;"><strong>Shift :</strong> <span id="del-pass-shift"></span></div>
+            <div style="margin-top:4px;"><strong>Responsable :</strong> <span id="del-pass-tech"></span></div>
+            <div style="margin-top:4px;"><strong>Zone :</strong> <span id="del-pass-zone"></span></div>
+        </div>
+        <div style="display:flex; gap:10px; justify-content:flex-end;">
+            <button type="button" class="btn btn-secondary" onclick="closeDeletePassationModal()">Annuler</button>
+            <button type="button" class="btn btn-danger" id="btn-confirm-del-pass" onclick="confirmDeletePassation()">
+                <i class="fa-solid fa-trash"></i> Confirmer la Suppression
+            </button>
+        </div>
+    </div>
+</div>
+<script>
+let _delPassId = null;
+function openDeletePassationModal(id, dt, shift, targetShift, tech, zone) {
+    _delPassId = id;
+    document.getElementById('del-pass-id').textContent = '#' + id;
+    document.getElementById('del-pass-date').textContent = dt || '—';
+    document.getElementById('del-pass-shift').textContent = `${shift} → ${targetShift}`;
+    document.getElementById('del-pass-tech').textContent = tech || '—';
+    document.getElementById('del-pass-zone').textContent = zone || '—';
+    document.getElementById('delete-passation-modal').classList.add('open');
+}
+function closeDeletePassationModal() {
+    document.getElementById('delete-passation-modal').classList.remove('open');
+}
+async function confirmDeletePassation() {
+    if (!_delPassId) return;
+    const btn = document.getElementById('btn-confirm-del-pass');
+    btn.disabled = true;
+    btn.innerHTML = '<i class="fa-solid fa-spinner fa-spin"></i> Suppression...';
+    try {
+        const res = await fetch('/api/passation/' + _delPassId + '/delete', {
+            method: 'POST',
+            headers: {'X-Requested-With': 'XMLHttpRequest', 'Accept': 'application/json'}
+        });
+        const data = await res.json();
+        if (res.ok && data.success) {
+            closeDeletePassationModal();
+            window.location.reload();
+        } else {
+            alert(data.message || 'Erreur lors de la suppression.');
+            btn.disabled = false;
+            btn.innerHTML = '<i class="fa-solid fa-trash"></i> Confirmer la Suppression';
+        }
+    } catch (e) {
+        alert('Erreur réseau : ' + e);
+        btn.disabled = false;
+        btn.innerHTML = '<i class="fa-solid fa-trash"></i> Confirmer la Suppression';
+    }
+}
+</script>
+{% endif %}
 {% endblock %}

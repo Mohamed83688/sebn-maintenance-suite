@@ -5,7 +5,8 @@
 
 {% block topbar_actions %}
 <div class="flex items-center gap-2">
-    <a href="{{ url_for('pma_analytics_export', month=filters.month, week=filters.week, sheet=filters.sheet, machine=filters.machine, status=filters.status, type=filters.type) }}" 
+    {% set qs = request.query_string.decode('utf-8') %}
+    <a href="{{ url_for('pma_analytics_export') }}{% if qs %}?{{ qs }}{% endif %}" 
        class="btn btn-secondary btn-sm" title="Exporter les données filtrées">
         <i class="fa-solid fa-file-excel" style="color:var(--success);"></i> Exporter CSV
     </a>
@@ -257,6 +258,8 @@
 <!-- ── FILTER BAR ─────────────────────────────────────── -->
 <div class="analytics-filter-card animate-up">
     <form method="GET" action="{{ url_for('pma_analytics') }}" id="pma-filter-form">
+        {% set hf_id = 'hf-pma-analytics' %}
+        {% include '_hierarchical_filter.html' %}
         <div class="filter-grid-6">
             <div>
                 <label class="filter-label"><i class="fa-regular fa-calendar"></i> Mois</label>
