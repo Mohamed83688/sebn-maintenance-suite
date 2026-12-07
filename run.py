@@ -1,6 +1,5 @@
 import sys
 import os
-import socket
 
 # Ensure the root of the project is in PYTHONPATH
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -12,36 +11,36 @@ if sys.platform == 'win32':
     except Exception:
         pass
 
+os.environ.setdefault('SEBN_HTTP', '1')
 os.environ.setdefault('SEBN_HTTPS', '1')
 from web_portal.app import app
-from core.ssl_helper import ensure_ssl_certs
-
-def get_ip():
-    try:
-        s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
-        s.connect(("8.8.8.8", 80))
-        ip = s.getsockname()[0]
-        s.close()
-        return ip
-    except:
-        return "localhost"
+from core.ssl_helper import get_local_ip, run_dual_protocol_server
 
 if __name__ == '__main__':
-    port = int(os.environ.get('PORT', 5000))
-    ip = get_ip()
-    use_https = os.environ.get('SEBN_HTTPS', '1').lower() not in ('0', 'false', 'no')
-    ssl_ctx = ensure_ssl_certs() if use_https else None
-    scheme = 'https' if ssl_ctx else 'http'
-    if ssl_ctx:
+    http_port = int(os.environ.get('HTTP_PORT', os.environ.get('PORT', 5000)))
+    https_port = int(os.environ.get('HTTPS_PORT', 5443))
+    enable_http = os.environ.get('SEBN_HTTP', '1').lower() not in ('0', 'false', 'no')
+    enable_https = os.environ.get('SEBN_HTTPS', '1').lower() not in ('0', 'false', 'no')
+    ip = get_local_ip()
+
+    if enable_https and not enable_http:
         app.config['SESSION_COOKIE_SECURE'] = True
 
     print("=" * 60)
-    print(f"  SEBN-TN Maintenance Suite — Portail Unifié ({scheme.upper()})")
+    print("  SEBN-TN Maintenance Suite — Portail Unifié (HTTP + HTTPS)")
     print("=" * 60)
-    print(f"  Port:     {port}")
-    print(f"  Local:    {scheme}://localhost:{port}")
-    print(f"  Réseau:   {scheme}://{ip}:{port}")
+    if enable_http:
+        print(f"  HTTP  Local:   http://localhost:{http_port}")
+        print(f"  HTTP  Réseau:  http://{ip}:{http_port}")
+    if enable_https:
+        print(f"  HTTPS Local:   https://localhost:{https_port}")
+        print(f"  HTTPS Réseau:  https://{ip}:{https_port}")
     print("=" * 60)
-    
-    # Run the application
-    app.run(host='0.0.0.0', port=port, debug=False, threaded=True, ssl_context=ssl_ctx)
+
+    run_dual_protocol_server(
+        app,
+        http_port=http_port,
+        https_port=https_port,
+        enable_http=enable_http,
+        enable_https=enable_https,
+    )

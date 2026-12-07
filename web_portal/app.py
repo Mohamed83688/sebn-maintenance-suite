@@ -11,6 +11,7 @@ from typing import Optional, List, Dict, Any
 from functools import wraps
 import pandas as pd
 from flask import Flask, render_template, request, redirect, url_for, session, flash, jsonify, send_file, make_response
+from flask.sessions import SecureCookieSessionInterface
 
 # Add project root to sys.path
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
@@ -54,12 +55,21 @@ app.secret_key = os.environ.get("SEBN_SECRET_KEY", "SEBN-TN-UNIFIED-AUTH-V2-2026
 app.config['MAX_CONTENT_LENGTH'] = 64 * 1024 * 1024  # 64 MB
 
 # ── Session cookie: browser-session only (strictly no persistence) ───────────
+class ProtocolAwareSessionInterface(SecureCookieSessionInterface):
+    """Apply the Secure cookie flag dynamically for HTTPS while keeping HTTP logins working."""
+    def get_cookie_secure(self, flask_app):
+        if flask_app.config.get('SESSION_COOKIE_SECURE'):
+            return True
+        return bool(request.is_secure)
+
+
+app.session_interface = ProtocolAwareSessionInterface()
 app.config['SESSION_PERMANENT']          = False   # Never persist across browser close
 app.config['PERMANENT_SESSION_LIFETIME'] = datetime.timedelta(minutes=60)
 app.config['SESSION_COOKIE_HTTPONLY']    = True    # JS cannot read the cookie
 app.config['SESSION_COOKIE_SAMESITE']   = 'Lax'   # CSRF protection
 app.config['SESSION_COOKIE_NAME']       = 'session'
-if os.environ.get('SEBN_HTTPS', '').lower() in ('1', 'true', 'yes'):
+if os.environ.get('SEBN_HTTP', '1').lower() in ('0', 'false', 'no') and os.environ.get('SEBN_HTTPS', '1').lower() not in ('0', 'false', 'no'):
     app.config['SESSION_COOKIE_SECURE'] = True
 
 app.config['TEMPLATES_AUTO_RELOAD']     = True
@@ -6732,11 +6742,23 @@ def server_error(e):
 
 
 if __name__ == '__main__':
-    port = int(os.environ.get('PORT', 5000))
-    use_https = os.environ.get('SEBN_HTTPS', '1').lower() not in ('0', 'false', 'no')
-    ssl_ctx = None
-    if use_https:
-        from core.ssl_helper import ensure_ssl_certs
-        ssl_ctx = ensure_ssl_certs()
-        app.config['SESSION_COOKIE_SECURE'] = True
-    app.run(host='0.0.0.0', port=port, debug=True, ssl_context=ssl_ctx)
+    from core.ssl_helper import get_local_ip, run_dual_protocol_server
+
+    http_port = int(os.environ.get('HTTP_PORT', os.environ.get('PORT', 5000)))
+    https_port = int(os.environ.get('HTTPS_PORT', 5443))
+    enable_http = os.environ.get('SEBN_HTTP', '1').lower() not in ('0', 'false', 'no')
+    enable_https = os.environ.get('SEBN_HTTPS', '1').lower() not in ('0', 'false', 'no')
+    lan_ip = get_local_ip()
+
+    if enable_http:
+        logger.info(f"HTTP server listening on http://localhost:{http_port} and http://{lan_ip}:{http_port}")
+    if enable_https:
+        logger.info(f"HTTPS server listening on https://localhost:{https_port} and https://{lan_ip}:{https_port}")
+
+    run_dual_protocol_server(
+        app,
+        http_port=http_port,
+        https_port=https_port,
+        enable_http=enable_http,
+        enable_https=enable_https,
+    )
