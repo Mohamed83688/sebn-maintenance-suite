@@ -12,6 +12,7 @@ from functools import wraps
 import pandas as pd
 from flask import Flask, render_template, request, redirect, url_for, session, flash, jsonify, send_file, make_response
 from flask.sessions import SecureCookieSessionInterface
+from werkzeug.middleware.proxy_fix import ProxyFix
 
 # Add project root to sys.path
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
@@ -51,6 +52,7 @@ logger = logging.getLogger('sebn-maintenance')
 
 # ── Flask app ─────────────────────────────────────────────────────────────────
 app = Flask(__name__)
+app.wsgi_app = ProxyFix(app.wsgi_app, x_for=1, x_proto=1, x_host=1, x_prefix=1)
 app.secret_key = os.environ.get("SEBN_SECRET_KEY", "SEBN-TN-UNIFIED-AUTH-V2-2026-R2")
 app.config['MAX_CONTENT_LENGTH'] = 64 * 1024 * 1024  # 64 MB
 

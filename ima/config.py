@@ -7,10 +7,16 @@ class IMAConfig:
         if env_data:
             self.base_dir = os.path.abspath(env_data)
         else:
-            # Check relative to repo root: <repo>/project/data
-            cand_pma_data = os.path.abspath(os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'project', 'data'))
-            if os.path.isdir(cand_pma_data):
+            # Check relative to repo root: <repo>/data or <repo>/project/data
+            repo_root = os.path.abspath(os.path.join(os.path.dirname(os.path.abspath(__file__)), '..'))
+            cand_repo_data = os.path.join(repo_root, 'data')
+            cand_pma_data = os.path.join(repo_root, 'project', 'data')
+            if os.path.isdir(cand_repo_data):
+                self.base_dir = cand_repo_data
+            elif os.path.isdir(cand_pma_data):
                 self.base_dir = cand_pma_data
+            elif os.path.isdir(os.path.abspath('data')):
+                self.base_dir = os.path.abspath('data')
             elif os.path.isdir(os.path.abspath('project/data')):
                 self.base_dir = os.path.abspath('project/data')
             else:
