@@ -624,8 +624,14 @@
 
 .org-pillars-grid {
     display: grid;
-    grid-template-columns: repeat(3, 1fr);
-    gap: 24px;
+    grid-auto-flow: column;
+    grid-auto-columns: minmax(290px, 1fr);
+    gap: 20px;
+    width: 100%;
+    align-items: start;
+}
+
+.org-pillar-box .org-emp-card {
     width: 100%;
 }
 
@@ -933,7 +939,7 @@
 }
 
 @media (max-width: 960px) {
-    .org-pillars-grid { grid-template-columns: 1fr; }
+    .org-pillars-grid { grid-auto-flow: row; grid-template-columns: 1fr; }
     .org-tree-root { min-width: 100%; }
 }
 </style>
@@ -1146,53 +1152,12 @@
                 {% endfor %}
             </div>
 
-            {% if tree.custom_sections %}
-            <div class="org-shifts-wrapper" style="margin-top:18px; padding-top:20px;">
-                <div class="org-shifts-section-title">
-                    <i class="fa-solid fa-layer-group" style="color:var(--primary);"></i> Sections Personnalisées (Planner, Méthodes, Support...)
-                </div>
-                <div class="org-custom-sections-grid">
-                    {% for csec in tree.custom_sections %}
-                    <div class="org-section-box" data-custom-section="{{ csec.code }}" style="border-top: 4px solid {{ csec.color }};">
-                        <div class="org-pillar-head">
-                            <div class="org-pillar-title" style="color:{{ csec.color }};">
-                                <i class="{{ csec.icon }}"></i> {{ csec.label }}
-                            </div>
-                            <div style="display:flex; align-items:center; gap:6px;">
-                                <span class="badge" style="background:{{ csec.color }}18; color:{{ csec.color }}; font-weight:700;">{{ csec.members|length }} pers.</span>
-                                {% if is_admin_or_owner %}
-                                <button type="button" class="org-card-btn" onclick="openAssignModalFor('{{ csec.code }}', 'NOT_ASSIGNED', '', '{{ csec.label|replace("'", "\\'") }}')" title="Ajouter un membre dans cette section">
-                                    <i class="fa-solid fa-plus"></i>
-                                </button>
-                                {% if csec.members|length == 0 %}
-                                <button type="button" class="org-card-btn btn-del" onclick="deleteOrgSection({{ csec.id }}, '{{ csec.label|replace("'", "\\'") }}')" title="Supprimer cette section vide">
-                                    <i class="fa-solid fa-trash-can"></i>
-                                </button>
-                                {% endif %}
-                                {% endif %}
-                            </div>
-                        </div>
-                        <div class="org-pillar-list">
-                            {% for mem in csec.members %}
-                                {{ render_tree_emp_card(mem, is_admin_or_owner) }}
-                            {% else %}
-                                <div class="org-no-sup-notice">
-                                    <i class="fa-solid fa-circle-info"></i> Aucun membre affecté à « {{ csec.label }} »
-                                </div>
-                            {% endfor %}
-                        </div>
-                    </div>
-                    {% endfor %}
-                </div>
-            </div>
-            {% endif %}
-
             <div class="org-stem-v"></div>
 
-            <!-- LEVEL 4 & 5: SHIFT PILLARS + NON-SHIFT TEAMS SECTION -->
+            <!-- LEVEL 4 & 5: PARALLEL PILLARS (Shift A/B/C + Non-Shift Teams + Custom Sections) -->
             <div class="org-shifts-wrapper">
                 <div class="org-shifts-section-title">
-                    <i class="fa-solid fa-layer-group" style="color:var(--primary);"></i> Répartition Opérationnelle par Shift &amp; Équipes Sans Shift
+                    <i class="fa-solid fa-layer-group" style="color:var(--primary);"></i> Répartition Opérationnelle — Shifts, Équipes Sans Shift &amp; Sections (En Parallèle)
                 </div>
 
                 <div class="org-pillars-grid">
@@ -1467,6 +1432,39 @@
                         </div>
                     </div>
                     {% endif %}
+
+                    {% for csec in tree.custom_sections %}
+                    <!-- ── CUSTOM SECTION PILLAR (EN PARALLÈLE) ───────── -->
+                    <div class="org-pillar-box" data-custom-section="{{ csec.code }}" style="border-top: 4px solid {{ csec.color }};">
+                        <div class="org-pillar-head">
+                            <div class="org-pillar-title" style="color:{{ csec.color }};">
+                                <i class="{{ csec.icon }}"></i> {{ csec.label }}
+                            </div>
+                            <div style="display:flex; align-items:center; gap:6px;">
+                                <span class="badge" style="background:{{ csec.color }}18; color:{{ csec.color }}; font-weight:700;">{{ csec.members|length }} pers.</span>
+                                {% if is_admin_or_owner %}
+                                <button type="button" class="org-card-btn" onclick="openAssignModalFor('{{ csec.code }}', 'NOT_ASSIGNED', '', '{{ csec.label|replace("'", "\\'") }}')" title="Ajouter un membre dans cette section">
+                                    <i class="fa-solid fa-plus"></i>
+                                </button>
+                                {% if csec.members|length == 0 %}
+                                <button type="button" class="org-card-btn btn-del" onclick="deleteOrgSection({{ csec.id }}, '{{ csec.label|replace("'", "\\'") }}')" title="Supprimer cette section vide">
+                                    <i class="fa-solid fa-trash-can"></i>
+                                </button>
+                                {% endif %}
+                                {% endif %}
+                            </div>
+                        </div>
+                        <div class="org-pillar-list">
+                            {% for mem in csec.members %}
+                                {{ render_tree_emp_card(mem, is_admin_or_owner) }}
+                            {% else %}
+                                <div class="org-no-sup-notice">
+                                    <i class="fa-solid fa-circle-info"></i> Aucun membre affecté à « {{ csec.label }} »
+                                </div>
+                            {% endfor %}
+                        </div>
+                    </div>
+                    {% endfor %}
 
                 </div>
             </div>
@@ -2010,10 +2008,14 @@ function filterOrgContent() {
         card.style.display = (matchShift && matchLevel && matchQuery) ? 'flex' : 'none';
     });
 
-    // Toggle shift pillar containers
+    // Toggle shift pillar & custom section containers
     document.querySelectorAll('[data-shift-box]').forEach(box => {
         const bShift = box.getAttribute('data-shift-box');
         box.style.display = (shift === 'ALL' || shift === bShift) ? 'flex' : 'none';
+    });
+    document.querySelectorAll('[data-custom-section]').forEach(box => {
+        const cSec = box.getAttribute('data-custom-section');
+        box.style.display = (level === 'ALL' || level === cSec) ? 'flex' : 'none';
     });
 
     // Filter table rows
