@@ -917,7 +917,7 @@
     <div class="org-emp-card-header">
         <div class="org-emp-avatar {% if emp.shift == 'A' %}av-a{% elif emp.shift == 'B' %}av-b{% elif emp.shift == 'C' %}av-c{% elif emp.position_level == 'MANAGER' %}av-mgr{% else %}av-a{% endif %}">
             {% if emp.photo %}
-                <img src="{{ emp.photo if (emp.photo.startswith('/') or emp.photo.startswith('http')) else url_for('serve_tech_photo', filename=emp.photo) }}" alt="{{ emp.full_name }}" onerror="this.style.display='none'; this.nextElementSibling.style.display='block';">
+                <img src="{{ emp.photo if (emp.photo.startswith('/') or emp.photo.startswith('http')) else url_for('static_photo_download', filename=emp.photo) }}" alt="{{ emp.full_name }}" onerror="this.style.display='none'; this.nextElementSibling.style.display='block';">
                 <span style="display:none;">{{ emp.full_name[:2]|upper }}</span>
             {% else %}
                 <span>{{ emp.full_name[:2]|upper }}</span>
@@ -1315,7 +1315,7 @@
                     <td>
                         <div class="org-table-user-cell">
                             <div class="org-table-avatar">
-                                {% if emp.photo %}<img src="{{ emp.photo if (emp.photo.startswith('/') or emp.photo.startswith('http')) else url_for('serve_tech_photo', filename=emp.photo) }}" alt="{{ emp.full_name }}">{% else %}{{ emp.full_name[:2]|upper }}{% endif %}
+                                {% if emp.photo %}<img src="{{ emp.photo if (emp.photo.startswith('/') or emp.photo.startswith('http')) else url_for('static_photo_download', filename=emp.photo) }}" alt="{{ emp.full_name }}">{% else %}{{ emp.full_name[:2]|upper }}{% endif %}
                             </div>
                             <div>
                                 <div style="font-family:var(--font-display); font-weight:700; color:var(--text);">{{ emp.full_name }}</div>
