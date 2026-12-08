@@ -809,43 +809,77 @@ class OrgChartManager:
         for s_key, s_data in shifts_data.items():
             s_data["total"] = len(s_data["supervisors"]) + sum(len(s["technicians"]) for s in s_data["supervisors"]) + len(s_data["unassigned_techs"])
 
-        # Build dedicated non-shift teams (Team Leaders without Shift A/B/C, or with non-shift members/supervisors)
+        # Build dedicated non-shift Team Leader branches (parallel to the Shift A/B/C branch)
         non_shift_teams = []
+        shift_team_leaders = []
         sup_in_non_shift_tl = set()
+        shown_in_tl_team_ids = set()
         for tl in team_leaders:
             tl_shift = (tl.get("shift") or "NOT_ASSIGNED").upper()
+            has_shift_sup = any((s.get("shift") or "NOT_ASSIGNED").upper() in ("A", "B", "C") for s in tl.get("supervisors", []))
             ns_sups = [s for s in tl.get("supervisors", []) if (s.get("shift") or "NOT_ASSIGNED").upper() == "NOT_ASSIGNED"]
-            ns_direct = [m for m in tl.get("direct_members", []) if (m.get("shift") or "NOT_ASSIGNED").upper() == "NOT_ASSIGNED"]
-            if tl_shift == "NOT_ASSIGNED" or ns_sups or ns_direct:
+            if tl_shift == "NOT_ASSIGNED" and not has_shift_sup:
+                ns_direct = list(tl.get("direct_members", []))
+            else:
+                ns_direct = [m for m in tl.get("direct_members", []) if (m.get("shift") or "NOT_ASSIGNED").upper() == "NOT_ASSIGNED"]
+
+            if tl_shift == "NOT_ASSIGNED" and not has_shift_sup:
                 for s in ns_sups:
                     sup_in_non_shift_tl.add(s["id"])
+                    shown_in_tl_team_ids.add(s["id"])
+                    for t in s.get("technicians", []):
+                        shown_in_tl_team_ids.add(t["id"])
+                for m in ns_direct:
+                    shown_in_tl_team_ids.add(m["id"])
+
+                # Group direct members by section (e.g. Planner -> Planners, Technician -> Techniciens)
+                grouped_map: Dict[str, Dict[str, Any]] = {}
+                for m in ns_direct:
+                    code = m.get("position_level") or "MEMBER"
+                    if code not in grouped_map:
+                        lbl = m.get("level_label") or code
+                        plural_lbl = f"{lbl}s" if not lbl.lower().endswith("s") else lbl
+                        grouped_map[code] = {
+                            "code": code,
+                            "label": plural_lbl,
+                            "icon": m.get("level_icon") or "fa-solid fa-users",
+                            "color": m.get("level_color") or "#047857",
+                            "members": [],
+                        }
+                    grouped_map[code]["members"].append(m)
+
                 team_label = (tl.get("team_name") or "").strip() or (tl.get("group_name") or "").strip() or f"Équipe {tl['full_name']}"
-                member_total = 1 + len(ns_direct) + sum(1 + len(s.get("technicians", [])) for s in ns_sups)
+                member_total = len(ns_direct) + sum(1 + len(s.get("technicians", [])) for s in ns_sups)
                 non_shift_teams.append({
                     "team_leader": tl,
                     "team_name": team_label,
                     "supervisors": ns_sups,
                     "direct_members": ns_direct,
+                    "member_groups": list(grouped_map.values()),
                     "total": member_total,
                 })
+            else:
+                shift_team_leaders.append(tl)
 
         orphan_non_shift_sups = [s for s in shifts_data["NOT_ASSIGNED"]["supervisors"] if s["id"] not in sup_in_non_shift_tl]
-        orphan_non_shift_techs = shifts_data["NOT_ASSIGNED"]["unassigned_techs"]
+        orphan_non_shift_techs = [t for t in shifts_data["NOT_ASSIGNED"]["unassigned_techs"] if t["id"] not in shown_in_tl_team_ids]
 
-        # Build custom sections list (each user-added section like Planner, Méthodes, etc.)
+        # Build standalone custom sections list (excluding members already displayed inside a Team Leader branch)
         custom_sections = []
         for sec in sections_list:
             if not sec.get("is_system"):
-                members = [e for e in all_employees if e.get("position_level") == sec["code"]]
-                custom_sections.append({
-                    "id": sec["id"],
-                    "code": sec["code"],
-                    "label": sec["label"],
-                    "rank": sec["rank"],
-                    "color": sec.get("color") or "#4338CA",
-                    "icon": sec.get("icon") or "fa-solid fa-layer-group",
-                    "members": members,
-                })
+                all_members = [e for e in all_employees if e.get("position_level") == sec["code"]]
+                standalone_members = [e for e in all_members if e["id"] not in shown_in_tl_team_ids]
+                if standalone_members or len(all_members) == 0:
+                    custom_sections.append({
+                        "id": sec["id"],
+                        "code": sec["code"],
+                        "label": sec["label"],
+                        "rank": sec["rank"],
+                        "color": sec.get("color") or "#4338CA",
+                        "icon": sec.get("icon") or "fa-solid fa-layer-group",
+                        "members": standalone_members,
+                    })
 
         # Build recursive hierarchy tree (linking children to parent)
         roots = []
@@ -866,13 +900,14 @@ class OrgChartManager:
             "orphan_non_shift": {
                 "supervisors": orphan_non_shift_sups,
                 "unassigned_techs": orphan_non_shift_techs,
-                "custom_members": unlinked_non_shift_members,
+                "custom_members": [m for m in unlinked_non_shift_members if m["id"] not in shown_in_tl_team_ids],
                 "total": len(orphan_non_shift_sups) + sum(len(s.get("technicians", [])) for s in orphan_non_shift_sups) + len(orphan_non_shift_techs),
             },
             "levels": {
                 "managers": managers,
                 "group_leaders": group_leaders,
                 "team_leaders": team_leaders,
+                "shift_team_leaders": shift_team_leaders,
                 "shifts": shifts_data
             }
         }

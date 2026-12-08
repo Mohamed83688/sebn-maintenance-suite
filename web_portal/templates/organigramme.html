@@ -622,10 +622,38 @@
     border-radius: 2px;
 }
 
+.org-parallel-branches-row {
+    display: flex;
+    align-items: flex-start;
+    justify-content: center;
+    gap: 28px;
+    width: 100%;
+    padding-top: 8px;
+}
+
+.org-shifts-branch {
+    flex: 1 1 0;
+    min-width: 820px;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+}
+
+.org-tl-parallel-branch {
+    flex: 0 0 320px;
+    width: 320px;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+}
+
+.org-tl-parallel-branch > .org-emp-card {
+    width: 100%;
+}
+
 .org-pillars-grid {
     display: grid;
-    grid-auto-flow: column;
-    grid-auto-columns: minmax(290px, 1fr);
+    grid-template-columns: repeat(3, 1fr);
     gap: 20px;
     width: 100%;
     align-items: start;
@@ -939,7 +967,10 @@
 }
 
 @media (max-width: 960px) {
-    .org-pillars-grid { grid-auto-flow: row; grid-template-columns: 1fr; }
+    .org-parallel-branches-row { flex-direction: column; align-items: stretch; }
+    .org-shifts-branch { min-width: 100%; }
+    .org-tl-parallel-branch { flex: 1 1 auto; width: 100%; }
+    .org-pillars-grid { grid-template-columns: 1fr; }
     .org-tree-root { min-width: 100%; }
 }
 </style>
@@ -1143,24 +1174,31 @@
 
             <div class="org-stem-v"></div>
 
-            <!-- LEVEL 3: TEAM LEADERS -->
-            <div class="org-tree-row" id="row-teamleaders">
-                {% for tl in tree.levels.team_leaders %}
-                    {{ render_tree_emp_card(tl, is_admin_or_owner) }}
-                {% else %}
-                    <div class="org-empty-row-notice"><i class="fa-solid fa-circle-info"></i> Aucun Team Leader assigné.</div>
-                {% endfor %}
-            </div>
+            <!-- LEVEL 3+ PARALLEL TEAM LEADER BRANCHES (Shifts + Team Leader Test + Team Leader Planner...) -->
+            <div class="org-parallel-branches-row">
 
-            <div class="org-stem-v"></div>
+                <!-- ── BRANCH A: OPERATIONAL SHIFTS TEAM LEADERS & SHIFT A/B/C ── -->
+                <div class="org-shifts-branch">
+                    <div class="org-tree-row" id="row-teamleaders">
+                        {% for tl in tree.levels.shift_team_leaders %}
+                            {{ render_tree_emp_card(tl, is_admin_or_owner) }}
+                        {% else %}
+                            {% if not tree.non_shift_teams %}
+                            <div class="org-empty-row-notice"><i class="fa-solid fa-circle-info"></i> Aucun Team Leader assigné.</div>
+                            {% endif %}
+                        {% endfor %}
+                    </div>
 
-            <!-- LEVEL 4 & 5: PARALLEL PILLARS (Shift A/B/C + Non-Shift Teams + Custom Sections) -->
-            <div class="org-shifts-wrapper">
-                <div class="org-shifts-section-title">
-                    <i class="fa-solid fa-layer-group" style="color:var(--primary);"></i> Répartition Opérationnelle — Shifts, Équipes Sans Shift &amp; Sections (En Parallèle)
-                </div>
+                    {% if tree.levels.shift_team_leaders %}
+                    <div class="org-stem-v"></div>
+                    {% endif %}
 
-                <div class="org-pillars-grid">
+                    <div class="org-shifts-wrapper" style="{% if not tree.levels.shift_team_leaders %}margin-top:0; padding-top:14px;{% endif %}">
+                        <div class="org-shifts-section-title">
+                            <i class="fa-solid fa-layer-group" style="color:var(--primary);"></i> Shifts Opérationnels (Superviseurs &amp; Techniciens)
+                        </div>
+
+                        <div class="org-pillars-grid">
 
                     <!-- ── SHIFT A ────────────────────────────── -->
                     <div class="org-pillar-box pillar-a" data-shift-box="A">
@@ -1327,9 +1365,18 @@
                         </div>
                     </div>
 
-                    {% for nst in tree.non_shift_teams %}
-                    <!-- ── NON-SHIFT TEAM PILLAR ─────────────────────── -->
-                    <div class="org-pillar-box pillar-noshift" data-shift-box="NOT_ASSIGNED">
+                        </div>
+                    </div>
+                </div><!-- /org-shifts-branch -->
+
+                {% for nst in tree.non_shift_teams %}
+                <!-- ── PARALLEL BRANCH: NON-SHIFT TEAM LEADER + TEAM (Test/Techniciens, Planner/Planners...) ── -->
+                <div class="org-tl-parallel-branch" data-shift-box="NOT_ASSIGNED">
+                    {{ render_tree_emp_card(nst.team_leader, is_admin_or_owner) }}
+
+                    <div class="org-stem-v"></div>
+
+                    <div class="org-pillar-box pillar-noshift" style="width:100%;">
                         <div class="org-pillar-head">
                             <div class="org-pillar-title" style="color:#047857;">
                                 <i class="fa-solid fa-people-group"></i> {{ nst.team_name }}
@@ -1337,7 +1384,7 @@
                             <div style="display:flex; align-items:center; gap:6px;">
                                 <span class="shift-pill-noshift">Sans Shift · {{ nst.total }} pers.</span>
                                 {% if is_admin_or_owner %}
-                                <button type="button" class="org-card-btn" onclick="openAssignModalFor('TECHNICIAN', 'NOT_ASSIGNED', '{{ nst.team_leader.id }}', '{{ nst.team_name|replace("'", "\\'") }}')" title="Ajouter un membre dans cette équipe sans shift">
+                                <button type="button" class="org-card-btn" onclick="openAssignModalFor('TECHNICIAN', 'NOT_ASSIGNED', '{{ nst.team_leader.id }}', '{{ nst.team_name|replace("'", "\\'") }}')" title="Ajouter un membre sous ce Team Leader">
                                     <i class="fa-solid fa-user-plus"></i>
                                 </button>
                                 {% endif %}
@@ -1345,24 +1392,19 @@
                         </div>
 
                         <div class="org-pillar-list">
-                            <div class="org-supervisor-branch" style="border-left:3px solid #10B981;">
-                                <div style="font-size:10.5px; font-weight:800; text-transform:uppercase; color:#047857; margin-bottom:2px;">
-                                    <i class="fa-solid fa-user-tie"></i> Team Leader (Sans Shift)
+                            {% for grp in nst.member_groups %}
+                            <div class="org-supervisor-branch" style="border-left:3px solid {{ grp.color }};">
+                                <div class="org-tech-branch-header" style="border-top:none; padding-top:0; color:{{ grp.color }};">
+                                    <span><i class="{{ grp.icon }}"></i> {{ grp.label }}</span>
+                                    <span class="org-tech-count-badge" style="background:{{ grp.color }}18; color:{{ grp.color }};">{{ grp.members|length }}</span>
                                 </div>
-                                {{ render_tree_emp_card(nst.team_leader, is_admin_or_owner) }}
-
-                                {% if nst.direct_members %}
-                                <div class="org-tech-branch-header" style="color:#047857;">
-                                    <span><i class="fa-solid fa-users"></i> Membres de l'équipe</span>
-                                    <span class="org-tech-count-badge" style="background:#D1FAE5; color:#065F46;">{{ nst.direct_members|length }}</span>
-                                </div>
-                                <div class="org-tech-subgrid" style="border-left-color:#6EE7B7;">
-                                    {% for mem in nst.direct_members %}
+                                <div class="org-tech-subgrid" style="border-left-color:{{ grp.color }}55;">
+                                    {% for mem in grp.members %}
                                         {{ render_tree_emp_card(mem, is_admin_or_owner) }}
                                     {% endfor %}
                                 </div>
-                                {% endif %}
                             </div>
+                            {% endfor %}
 
                             {% for sup in nst.supervisors %}
                             <div class="org-supervisor-branch">
@@ -1383,18 +1425,19 @@
                             </div>
                             {% endfor %}
 
-                            {% if not nst.supervisors and not nst.direct_members %}
+                            {% if not nst.supervisors and not nst.member_groups %}
                             <div class="org-no-sup-notice">
-                                <i class="fa-solid fa-circle-info"></i> Équipe prête — cliquez sur <strong>+</strong> pour ajouter des membres sans shift sous ce Team Leader.
+                                <i class="fa-solid fa-circle-info"></i> Cliquez sur <strong>+</strong> pour ajouter des membres (Technicien, Planner...) sous ce Team Leader.
                             </div>
                             {% endif %}
                         </div>
                     </div>
-                    {% endfor %}
+                </div>
+                {% endfor %}
 
-                    {% if tree.orphan_non_shift and (tree.orphan_non_shift.supervisors or tree.orphan_non_shift.unassigned_techs) %}
-                    <!-- ── OTHER NON-SHIFT MEMBERS ────────────────────── -->
-                    <div class="org-pillar-box pillar-noshift" data-shift-box="NOT_ASSIGNED">
+                {% if tree.orphan_non_shift and (tree.orphan_non_shift.supervisors or tree.orphan_non_shift.unassigned_techs) %}
+                <div class="org-tl-parallel-branch" data-shift-box="NOT_ASSIGNED">
+                    <div class="org-pillar-box pillar-noshift" style="width:100%; margin-top:18px;">
                         <div class="org-pillar-head">
                             <div class="org-pillar-title" style="color:#047857;">
                                 <i class="fa-solid fa-users-rectangle"></i> Équipe Générale (Sans Shift)
@@ -1431,11 +1474,12 @@
                             {% endif %}
                         </div>
                     </div>
-                    {% endif %}
+                </div>
+                {% endif %}
 
-                    {% for csec in tree.custom_sections %}
-                    <!-- ── CUSTOM SECTION PILLAR (EN PARALLÈLE) ───────── -->
-                    <div class="org-pillar-box" data-custom-section="{{ csec.code }}" style="border-top: 4px solid {{ csec.color }};">
+                {% for csec in tree.custom_sections %}
+                <div class="org-tl-parallel-branch" data-custom-section="{{ csec.code }}">
+                    <div class="org-pillar-box" style="width:100%; border-top: 4px solid {{ csec.color }};">
                         <div class="org-pillar-head">
                             <div class="org-pillar-title" style="color:{{ csec.color }};">
                                 <i class="{{ csec.icon }}"></i> {{ csec.label }}
@@ -1464,10 +1508,10 @@
                             {% endfor %}
                         </div>
                     </div>
-                    {% endfor %}
-
                 </div>
-            </div>
+                {% endfor %}
+
+            </div><!-- /org-parallel-branches-row -->
 
         </div>
     </div>
