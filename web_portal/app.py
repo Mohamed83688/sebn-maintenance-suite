@@ -22,7 +22,7 @@ from core.owner_security import OwnerSecurityManager
 from core.data_engine import DataEngine
 from core.tech_db import TechnicianDatabase
 from core.user_manager import UserManager
-from core.exam_manager import ExamManager
+from core.exam_manager import ExamManager, pct_to_note20, format_note20, note20_to_pct
 from core.ebm_manager import EBMManager
 from core.passation_manager import PassationManager
 from core.document_manager import DocumentManager
@@ -77,6 +77,27 @@ if os.environ.get('SEBN_HTTP', '1').lower() in ('0', 'false', 'no') and os.envir
 app.config['TEMPLATES_AUTO_RELOAD']     = True
 app.config['SEND_FILE_MAX_AGE_DEFAULT'] = 0
 app.jinja_env.auto_reload = True
+app.jinja_env.filters['note20'] = lambda v: format_note20(v, with_suffix=False)
+app.jinja_env.filters['note20_fmt'] = lambda v: format_note20(v, with_suffix=True)
+
+
+def _parse_passing_score_from_form(form, default_pct=None) -> float:
+    """Resolve passing score (%) from 'passing_note_20' (0-20) or 'passing_score' (0-100)."""
+    note_raw = (form.get('passing_note_20') or '').strip().replace(',', '.')
+    if note_raw:
+        try:
+            return note20_to_pct(float(note_raw))
+        except (TypeError, ValueError):
+            pass
+    pct_raw = (form.get('passing_score') or '').strip().replace(',', '.')
+    if pct_raw:
+        try:
+            return max(0.0, min(100.0, round(float(pct_raw), 1)))
+        except (TypeError, ValueError):
+            pass
+    if default_pct is not None:
+        return float(default_pct)
+    return float(exam_mgr.get_exam_policy().get('pass_threshold_pct', 80))
 
 # ── Backends & Security ───────────────────────────────────────────────────────
 pma_config = ConfigManager()
@@ -1239,6 +1260,7 @@ def training():
         resigned_count=len(resigned_list),
         eligible_alerts=eligible_alerts,
         pending_followups_count=len(pending_followups),
+        exam_policy=exam_mgr.get_exam_policy(),
     )
 
 @app.route('/training/<matricule>')
@@ -1754,7 +1776,7 @@ def exam_import():
                 level_percentage=levels_pct.get(lvl, 25),
                 source_file=file.filename,
                 duration=30,
-                passing_score=75,
+                passing_score=exam_mgr.get_exam_policy().get('pass_threshold_pct', 80),
                 status='draft',
                 parsed_questions=questions
             )
@@ -1785,7 +1807,7 @@ def exam_save_config(exam_id: int):
     title = request.form.get('title', '').strip()
     description = request.form.get('description', '').strip()
     duration = int(request.form.get('duration', '30'))
-    passing_score = int(request.form.get('passing_score', '75'))
+    passing_score = _parse_passing_score_from_form(request.form)
     status = request.form.get('status', 'draft')
 
     exam_mgr.update_exam_details(exam_id, title, description, duration, passing_score, status)
@@ -2097,13 +2119,14 @@ def exam_submit(attempt_id: int):
     followup = exam_mgr.get_followup_for_attempt(attempt_id)
     if followup and u:
         pct_val = followup.get('percentage', 0)
+        note_str = format_note20(pct_val, with_suffix=True)
         ex_title = followup.get('exam_title', 'Examen')
         if followup.get('rate_outcome') == 'TRAINING_REQUIRED':
             ima_db.create_web_notification(
                 notif_type="EXAM_FOLLOWUP",
-                title=f"Formation requise : {u['name']} ({pct_val}%)",
+                title=f"Formation requise : {u['name']} ({note_str} · {pct_val}%)",
                 message=(
-                    f"{u['name']} a obtenu {pct_val}% à l'examen « {ex_title} ». "
+                    f"{u['name']} a obtenu {note_str} ({pct_val}%) à l'examen « {ex_title} ». "
                     f"Une formation obligatoire et un repassage ultérieur doivent être planifiés."
                 ),
                 severity="CRITICAL",
@@ -2114,9 +2137,9 @@ def exam_submit(attempt_id: int):
             )
             ima_db.create_web_notification(
                 notif_type="EXAM_FOLLOWUP",
-                title=f"Formation requise suite à l'examen ({pct_val}%)",
+                title=f"Formation requise suite à l'examen ({note_str})",
                 message=(
-                    f"Votre score ({pct_val}%) à « {ex_title} » nécessite une formation avant de repasser l'examen. "
+                    f"Votre note ({note_str} · {pct_val}%) à « {ex_title} » nécessite une formation avant de repasser l'examen. "
                     f"Un administrateur va planifier votre session."
                 ),
                 severity="WARNING",
@@ -2129,9 +2152,9 @@ def exam_submit(attempt_id: int):
         else:
             ima_db.create_web_notification(
                 notif_type="EXAM_FOLLOWUP",
-                title=f"Rattrapage requis : {u['name']} ({pct_val}%)",
+                title=f"Rattrapage requis : {u['name']} ({note_str} · {pct_val}%)",
                 message=(
-                    f"{u['name']} a obtenu {pct_val}% à l'examen « {ex_title} ». "
+                    f"{u['name']} a obtenu {note_str} ({pct_val}%) à l'examen « {ex_title} ». "
                     f"Veuillez choisir une nouvelle date de repassage."
                 ),
                 severity="WARNING",
@@ -2142,9 +2165,9 @@ def exam_submit(attempt_id: int):
             )
             ima_db.create_web_notification(
                 notif_type="EXAM_FOLLOWUP",
-                title=f"Repassage requis ({pct_val}%)",
+                title=f"Repassage requis ({note_str})",
                 message=(
-                    f"Votre score ({pct_val}%) à « {ex_title} » nécessite un repassage. "
+                    f"Votre note ({note_str} · {pct_val}%) à « {ex_title} » nécessite un repassage. "
                     f"L'administrateur va fixer la date."
                 ),
                 severity="WARNING",
@@ -2317,7 +2340,7 @@ def admin_exam_edit(exam_id: int):
     title        = request.form.get('title', '').strip()
     description  = request.form.get('description', '').strip()
     duration     = int(request.form.get('duration', 30))
-    passing_score = int(request.form.get('passing_score', 75))
+    passing_score = _parse_passing_score_from_form(request.form)
     status       = request.form.get('status', 'draft')
     if not title:
         return jsonify({'error': 'Title required'}), 400
@@ -2334,10 +2357,11 @@ def admin_exam_create():
     pct_map = {'Level 1': 20, 'Level 2': 40, 'Level 3': 60, 'Level 4': 80, 'Level 5': 100,
                'LEVEL 25%': 20, 'LEVEL 50%': 40, 'LEVEL 75%': 60, 'LEVEL 100%': 80}
     pct = pct_map.get(level, 25)
+    passing_score = _parse_passing_score_from_form(request.form)
     if not title:
         flash("Un titre est requis pour créer un examen.", "danger")
         return redirect(url_for('admin') + '#exams')
-    exam_mgr.create_blank_exam(title, level, pct)
+    exam_mgr.create_blank_exam(title, level, pct, passing_score=passing_score)
     flash(f"Examen '{title}' créé en mode brouillon.", "success")
     return redirect(url_for('admin') + '#exams')
 
@@ -2590,7 +2614,7 @@ def admin_exam_import_docx():
             level_percentage=pct,
             source_file=f.filename,
             duration=int(request.form.get('duration', 30)),
-            passing_score=int(request.form.get('passing_score', 75)),
+            passing_score=_parse_passing_score_from_form(request.form),
             status='draft',
             parsed_questions=parsed
         )

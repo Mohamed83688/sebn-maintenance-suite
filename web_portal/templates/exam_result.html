@@ -246,33 +246,34 @@
         <!-- Badge and validation status -->
         {% if attempt.status == 'passed' %}
         <div class="score-circle passed animate-up">
-            <span class="pct-val">{{ attempt.percentage }}%</span>
-            <span class="score-lbl">{{ attempt.score }} / {{ exam.number_of_questions }} Correct</span>
+            <span class="pct-val">{{ attempt.percentage | note20_fmt }}</span>
+            <span class="score-lbl">{{ attempt.percentage }}% · {{ attempt.score }} / {{ exam.number_of_questions }} Correct</span>
         </div>
         <div class="badge-status passed">EXAMEN RÉUSSI</div>
         <h3 style="font-size:20px; font-weight:900; color:var(--text); margin-bottom:8px;">Félicitations !</h3>
         <p style="font-size:13px; color:var(--text-sec); line-height:1.5;">
-            Vous avez validé l'habilitation technique pour le niveau <strong>{{ exam.technician_level }}</strong> avec succès. Votre carte d'habilitation a été émise et mise à jour.
+            Vous avez validé l'habilitation technique pour le niveau <strong>{{ exam.technician_level }}</strong> avec la note de <strong>{{ attempt.percentage | note20_fmt }}</strong> ({{ attempt.percentage }}%). Votre carte d'habilitation a été émise et mise à jour.
         </p>
         {% else %}
         <div class="score-circle failed animate-up">
-            <span class="pct-val">{{ attempt.percentage }}%</span>
-            <span class="score-lbl">{{ attempt.score }} / {{ exam.number_of_questions }} Correct</span>
+            <span class="pct-val">{{ attempt.percentage | note20_fmt }}</span>
+            <span class="score-lbl">{{ attempt.percentage }}% · {{ attempt.score }} / {{ exam.number_of_questions }} Correct</span>
         </div>
-        {% set pass_pct = policy.pass_threshold_pct if policy else 80 %}
+        {% set pass_pct = exam.passing_score if (exam and exam.passing_score is not none) else (policy.pass_threshold_pct if policy else 80) %}
         {% set min_retake = policy.retake_min_pct if policy else 70 %}
-        {% set r_out = attempt.rate_outcome or ('TRAINING_REQUIRED' if attempt.percentage < min_retake else 'RETAKE_REQUIRED') %}
+        {% set eff_retake = min_retake if min_retake <= pass_pct else pass_pct %}
+        {% set r_out = attempt.rate_outcome or ('TRAINING_REQUIRED' if attempt.percentage < eff_retake else 'RETAKE_REQUIRED') %}
         {% if r_out == 'TRAINING_REQUIRED' %}
-        <div class="badge-status failed">FORMATION REQUISE (&lt; {{ min_retake }}%)</div>
+        <div class="badge-status failed">FORMATION REQUISE (0% – {{ eff_retake }}%)</div>
         <h3 style="font-size:20px; font-weight:900; color:#991B1B; margin-bottom:8px;">Formation Obligatoire Avant Repassage</h3>
         <p style="font-size:13px; color:var(--text-sec); line-height:1.5;">
-            Votre score ({{ attempt.percentage }}%) est inférieur à <strong>{{ min_retake }}%</strong>. Une formation est requise avant de repasser l'examen ultérieurement.
+            Votre note (<strong>{{ attempt.percentage | note20_fmt }}</strong> · {{ attempt.percentage }}%) est inférieure à <strong>{{ eff_retake }}%</strong> ({{ eff_retake | note20_fmt }}). Une formation est requise avant de repasser l'examen ultérieurement.
         </p>
         {% else %}
-        <div class="badge-status failed" style="background:#D97706;">RATTRAPAGE REQUIS (&lt; {{ pass_pct }}%)</div>
+        <div class="badge-status failed" style="background:#D97706;">RATTRAPAGE REQUIS ({{ eff_retake }}% – {{ pass_pct }}%)</div>
         <h3 style="font-size:20px; font-weight:900; color:#92400E; margin-bottom:8px;">Repassage de l'Examen Planifié par l'Admin</h3>
         <p style="font-size:13px; color:var(--text-sec); line-height:1.5;">
-            Le seuil de validation est de <strong>{{ pass_pct }}%</strong>. L'administrateur va fixer une nouvelle date pour repasser cet examen.
+            La note de validation est de <strong>{{ pass_pct | note20_fmt }}</strong> ({{ pass_pct }}%). L'administrateur va fixer une nouvelle date pour repasser cet examen.
         </p>
         {% endif %}
 

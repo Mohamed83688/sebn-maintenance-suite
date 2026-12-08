@@ -156,7 +156,7 @@
                 Débloquer le niveau supérieur : <strong>{{ progression.next_level }}</strong>
             </h3>
             <div style="font-size:12px; color:#4B5563;">
-                Épreuve : <strong>{{ progression.next_exam.title }}</strong> · Durée : {{ progression.next_exam.duration }} min · {{ progression.next_exam.number_of_questions }} questions · Seuil requis : {{ progression.next_exam.passing_score }}%
+                Épreuve : <strong>{{ progression.next_exam.title }}</strong> · Durée : {{ progression.next_exam.duration }} min · {{ progression.next_exam.number_of_questions }} questions · Note requise : {{ progression.next_exam.passing_score | note20_fmt }} ({{ progression.next_exam.passing_score }}%)
             </div>
         </div>
         <div>

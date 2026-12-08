@@ -1890,7 +1890,7 @@ input:checked + .slider:before { transform: translateX(20px); }
                         <th>Titre</th>
                         <th style="text-align:center;">Questions</th>
                         <th style="text-align:center;">Durée</th>
-                        <th style="text-align:center;">Score Min.</th>
+                        <th style="text-align:center;">Note Min. (/20)</th>
                         <th style="text-align:center;">Statut</th>
                         <th style="text-align:right;">Actions</th>
                     </tr>
@@ -1906,7 +1906,7 @@ input:checked + .slider:before { transform: translateX(20px); }
                     <td style="font-weight:600;">{{ ex.title }}</td>
                     <td style="text-align:center; font-weight:700; color:var(--primary);">{{ ex.number_of_questions }}</td>
                     <td style="text-align:center;">{{ ex.duration }} min</td>
-                    <td style="text-align:center;">{{ ex.passing_score }}%</td>
+                    <td style="text-align:center; font-weight:700;">{{ ex.passing_score | note20_fmt }} <span style="font-size:11px; color:var(--text-sec); font-weight:500;">({{ ex.passing_score }}%)</span></td>
                     <td style="text-align:center;">
                         {% if ex.status == 'published' %}
                             <span style="background:#D1FAE5; color:#065F46; padding:3px 10px; border-radius:20px; font-size:11px; font-weight:700;"><i class="fa-solid fa-circle-check"></i> Publié</span>
@@ -2039,25 +2039,38 @@ input:checked + .slider:before { transform: translateX(20px); }
         </div>
 
         <form method="POST" action="{{ url_for('admin_exam_policy_save') }}">
-            <div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(240px, 1fr)); gap:16px; margin-bottom:18px;">
-                <div style="background:#ECFDF5; border:1px solid #A7F3D0; border-radius:10px; padding:14px;">
-                    <label class="form-label" style="color:#047857;">Seuil Réussite / Validation (%) *</label>
-                    <input type="number" name="pass_threshold_pct" min="0" max="100" required
-                           value="{{ exam_policy.pass_threshold_pct if exam_policy else 80 }}"
+            {% set pass_pct = exam_policy.pass_threshold_pct if exam_policy else 80 %}
+            {% set retake_pct = exam_policy.retake_min_pct if exam_policy else 70 %}
+            <div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(220px, 1fr)); gap:14px; margin-bottom:16px;">
+                <div style="background:#FEF2F2; border:1px solid #FECACA; border-radius:10px; padding:14px;">
+                    <label class="form-label" style="color:#B91C1C;">Seuil Formation Obligatoire (%) *</label>
+                    <input type="number" id="policy-retake-min" name="retake_min_pct" min="0" max="100" step="0.5" required
+                           value="{{ retake_pct }}"
+                           oninput="syncPolicyPreview('admin')"
                            class="form-control">
-                    <div style="font-size:11px; color:#065F46; margin-top:6px;">
-                        &ge; Ce score : examen validé et passage au niveau supérieur.
+                    <div id="admin-tier-training-hint" style="font-size:11.5px; color:#991B1B; margin-top:6px; font-weight:600;">
+                        0% – {{ retake_pct }}% (0 – {{ retake_pct | note20_fmt }}) : Formation obligatoire + Repasser l'examen
                     </div>
                 </div>
 
                 <div style="background:#FFFBEB; border:1px solid #FDE68A; border-radius:10px; padding:14px;">
-                    <label class="form-label" style="color:#B45309;">Seuil Rattrapage / Formation (%) *</label>
-                    <input type="number" name="retake_min_pct" min="0" max="100" required
-                           value="{{ exam_policy.retake_min_pct if exam_policy else 70 }}"
+                    <label class="form-label" style="color:#B45309;">Intervalle Repassage Examen (%)</label>
+                    <div id="admin-tier-retake-box" style="background:#FFFFFF; border:1px dashed #F59E0B; border-radius:8px; padding:10px 12px; font-size:13px; font-weight:800; color:#92400E;">
+                        {{ retake_pct }}% – {{ pass_pct }}% ({{ retake_pct | note20_fmt }} – {{ pass_pct | note20_fmt }})
+                    </div>
+                    <div style="font-size:11.5px; color:#92400E; margin-top:6px;">
+                        Entre ces deux seuils : repasser l'examen (date fixée par l'Admin, sans formation préalable).
+                    </div>
+                </div>
+
+                <div style="background:#ECFDF5; border:1px solid #A7F3D0; border-radius:10px; padding:14px;">
+                    <label class="form-label" style="color:#047857;">Seuil Réussite / Succès (%) *</label>
+                    <input type="number" id="policy-pass-min" name="pass_threshold_pct" min="0" max="100" step="0.5" required
+                           value="{{ pass_pct }}"
+                           oninput="syncPolicyPreview('admin')"
                            class="form-control">
-                    <div style="font-size:11px; color:#92400E; margin-top:6px;">
-                        Entre ce seuil et &lt; {{ exam_policy.pass_threshold_pct if exam_policy else 80 }}% : l'Admin choisit une date de repassage.<br>
-                        En dessous (&lt; {{ exam_policy.retake_min_pct if exam_policy else 70 }}%) : formation obligatoire puis repassage ultérieur.
+                    <div id="admin-tier-pass-hint" style="font-size:11.5px; color:#065F46; margin-top:6px; font-weight:600;">
+                        &ge; {{ pass_pct }}% (&ge; {{ pass_pct | note20_fmt }}) : Succès, examen validé et passage au niveau supérieur.
                     </div>
                 </div>
             </div>
@@ -2096,7 +2109,7 @@ input:checked + .slider:before { transform: translateX(20px); }
             <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:12px;">
                 <label style="display:flex; align-items:center; gap:8px; font-size:12.5px; cursor:pointer;">
                     <input type="checkbox" name="sync_exams" value="1" checked style="width:15px; height:15px; accent-color:var(--primary);">
-                    <span>Appliquer le nouveau seuil de réussite (%) à tous les examens</span>
+                    <span>Appliquer le nouveau seuil de réussite (Note /20) à tous les examens</span>
                 </label>
                 <button type="submit" class="btn btn-primary">
                     <i class="fa-solid fa-floppy-disk"></i> Enregistrer Seuils &amp; Délais
@@ -2660,8 +2673,10 @@ input:checked + .slider:before { transform: translateX(20px); }
                     <input type="number" id="edit-exam-duration" name="duration" class="form-control" min="5" max="180">
                 </div>
                 <div class="form-group">
-                    <label class="form-label">Score min. (%)</label>
-                    <input type="number" id="edit-exam-passing" name="passing_score" class="form-control" min="50" max="100">
+                    <label class="form-label">Note min. (/20)</label>
+                    <input type="number" id="edit-exam-passing-note" name="passing_note_20" class="form-control" min="0" max="20" step="0.5" oninput="updateNotePctHint(this.value, 'edit-exam-passing-pct-hint')">
+                    <input type="hidden" id="edit-exam-passing" name="passing_score">
+                    <div id="edit-exam-passing-pct-hint" style="font-size:11px; color:var(--text-sec); margin-top:4px;"></div>
                 </div>
                 <div class="form-group">
                     <label class="form-label">Statut</label>
@@ -2701,6 +2716,11 @@ input:checked + .slider:before { transform: translateX(20px); }
                     <option value="Level 4">Level 4 — Expert</option>
                     <option value="Level 5">Level 5 — Formateur</option>
                 </select>
+            </div>
+            <div class="form-group">
+                <label class="form-label">Note min. de réussite (/20)</label>
+                <input type="number" name="passing_note_20" class="form-control" min="0" max="20" step="0.5"
+                       value="{{ exam_policy.pass_threshold_pct | note20 if exam_policy else 16 }}">
             </div>
             <div style="background:#FEF3C7; border:1px solid #FDE68A; border-radius:8px; padding:10px 14px; font-size:12px; color:#92400E; margin-bottom:16px;">
                 <i class="fa-solid fa-info-circle"></i> L'examen sera créé en mode <strong>brouillon</strong>. Ajoutez des questions via le bouton "Questions" puis publiez-le.
@@ -2748,8 +2768,14 @@ input:checked + .slider:before { transform: translateX(20px); }
                     <input type="number" name="duration" class="form-control" value="30" min="5" max="180">
                 </div>
                 <div class="form-group">
-                    <label class="form-label">Score min (%)</label>
-                    <input type="number" name="passing_score" class="form-control" value="75" min="50" max="100">
+                    <label class="form-label">Note min. (/20)</label>
+                    <input type="number" name="passing_note_20" class="form-control"
+                           value="{{ exam_policy.pass_threshold_pct | note20 if exam_policy else 16 }}"
+                           min="0" max="20" step="0.5"
+                           oninput="updateNotePctHint(this.value, 'import-exam-passing-pct-hint')">
+                    <div id="import-exam-passing-pct-hint" style="font-size:11px; color:var(--text-sec); margin-top:4px;">
+                        Équivalent : {{ exam_policy.pass_threshold_pct if exam_policy else 80 }}%
+                    </div>
                 </div>
             </div>
             <div style="display:flex; justify-content:flex-end; gap:10px; margin-top:14px;">
@@ -3165,6 +3191,37 @@ function filterAdminDocs() {
 // ── Edit Exam Metadata Modal ──────────────────────────
 let _editExamId = null;
 
+function _pctToNote20Val(pct) {
+    const n = Math.round((Math.max(0, Math.min(100, Number(pct) || 0)) / 100) * 20 * 100) / 100;
+    return Number.isInteger(n) ? String(n) : String(Number(n.toFixed(2)));
+}
+
+function updateNotePctHint(noteVal, hintId) {
+    const el = document.getElementById(hintId);
+    if (!el) return;
+    const n = Math.max(0, Math.min(20, parseFloat(noteVal) || 0));
+    const pct = Math.round((n / 20) * 1000) / 10;
+    el.textContent = `Équivalent : ${pct}%`;
+    const hiddenPct = document.getElementById('edit-exam-passing');
+    if (hiddenPct && hintId === 'edit-exam-passing-pct-hint') hiddenPct.value = pct;
+}
+
+function syncPolicyPreview(prefix) {
+    const rEl = document.getElementById('policy-retake-min');
+    const pEl = document.getElementById('policy-pass-min');
+    if (!rEl || !pEl) return;
+    const r = Math.max(0, Math.min(100, parseFloat(rEl.value) || 0));
+    const p = Math.max(0, Math.min(100, parseFloat(pEl.value) || 0));
+    const rn = _pctToNote20Val(r);
+    const pn = _pctToNote20Val(p);
+    const tHint = document.getElementById(`${prefix}-tier-training-hint`);
+    const rBox  = document.getElementById(`${prefix}-tier-retake-box`);
+    const pHint = document.getElementById(`${prefix}-tier-pass-hint`);
+    if (tHint) tHint.textContent = `0% – ${r}% (0 – ${rn}/20) : Formation obligatoire + Repasser l'examen`;
+    if (rBox)  rBox.textContent  = `${r}% – ${p}% (${rn}/20 – ${pn}/20)`;
+    if (pHint) pHint.textContent = `>= ${p}% (>= ${pn}/20) : Succès, examen validé et passage au niveau supérieur.`;
+}
+
 function openEditExam(id, title, desc, duration, passingScore, status) {
     _editExamId = id;
     document.getElementById('edit-exam-id').value = id;
@@ -3172,6 +3229,11 @@ function openEditExam(id, title, desc, duration, passingScore, status) {
     document.getElementById('edit-exam-desc').value = desc;
     document.getElementById('edit-exam-duration').value = duration;
     document.getElementById('edit-exam-passing').value = passingScore;
+    const noteEl = document.getElementById('edit-exam-passing-note');
+    if (noteEl) {
+        noteEl.value = _pctToNote20Val(passingScore);
+        updateNotePctHint(noteEl.value, 'edit-exam-passing-pct-hint');
+    }
     document.getElementById('edit-exam-status').value = status;
     document.getElementById('edit-exam-modal').classList.add('open');
 }

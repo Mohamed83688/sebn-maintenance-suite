@@ -6,12 +6,40 @@ import json
 import uuid
 import logging
 import calendar
+from typing import Optional
 try:
     from docx import Document
 except ImportError:
     Document = None
 
 logger = logging.getLogger('sebn-maintenance')
+
+
+def pct_to_note20(pct) -> float:
+    """Convert a 0-100 percentage score to a 0-20 grade."""
+    try:
+        val = float(pct)
+    except (TypeError, ValueError):
+        return 0.0
+    val = max(0.0, min(100.0, val))
+    return round((val / 100.0) * 20.0, 2)
+
+
+def format_note20(pct, with_suffix: bool = False) -> str:
+    """Format a 0-100 percentage as a clean /20 score (e.g. '16' or '15.5', or '16/20')."""
+    n = pct_to_note20(pct)
+    s = f"{int(round(n))}" if abs(n - round(n)) < 1e-6 else f"{n:.2f}".rstrip("0").rstrip(".")
+    return f"{s}/20" if with_suffix else s
+
+
+def note20_to_pct(note20) -> float:
+    """Convert a 0-20 grade to a 0-100 percentage."""
+    try:
+        val = float(note20)
+    except (TypeError, ValueError):
+        return 80.0
+    val = max(0.0, min(20.0, val))
+    return round((val / 20.0) * 100.0, 1)
 
 DEFAULT_CSWIN_Q6_BOXES = [
     {"id": 1, "num": 1, "target": "Start Test Mode", "left": 5.13, "top": 19.33, "width": 14.45, "height": 10.81, "hint": "Test Mode (▶)"},
@@ -845,14 +873,14 @@ class ExamManager:
             exam['questions'] = qs
             return exam
 
-    def update_exam_details(self, exam_id: int, title: str, description: str, duration: int, passing_score: int, status: str):
+    def update_exam_details(self, exam_id: int, title: str, description: str, duration: int, passing_score: float, status: str):
         with self._get_conn() as conn:
             cur = conn.cursor()
             cur.execute("""
                 UPDATE exams 
                 SET title = ?, description = ?, duration = ?, passing_score = ?, status = ?, updated_at = CURRENT_TIMESTAMP
                 WHERE id = ?
-            """, (title, description, duration, passing_score, status, exam_id))
+            """, (title, description, duration, float(passing_score), status, exam_id))
             conn.commit()
             return True
 
@@ -1010,7 +1038,8 @@ class ExamManager:
                 k = r["setting_key"]
                 if k in policy:
                     try:
-                        policy[k] = int(float(r["setting_value"]))
+                        val = float(r["setting_value"])
+                        policy[k] = int(round(val)) if abs(val - round(val)) < 1e-6 else round(val, 1)
                     except Exception:
                         pass
         except Exception:
@@ -1031,14 +1060,18 @@ class ExamManager:
         for k in self.DEFAULT_EXAM_POLICY:
             if k in updates and updates[k] not in (None, ""):
                 try:
-                    cleaned[k] = int(float(updates[k]))
+                    val = float(updates[k])
+                    if k in ("pass_threshold_pct", "retake_min_pct"):
+                        cleaned[k] = int(round(val)) if abs(val - round(val)) < 1e-6 else round(val, 1)
+                    else:
+                        cleaned[k] = int(val)
                 except Exception:
                     return False, f"Valeur numérique invalide pour '{k}'."
 
         if not (0 <= cleaned["retake_min_pct"] <= cleaned["pass_threshold_pct"] <= 100):
             return False, (
                 "Les pourcentages doivent respecter : "
-                "0 <= Seuil Formation (<70%) <= Seuil Réussite (80%) <= 100."
+                "0 <= Seuil Formation (%) <= Seuil Réussite (%) <= 100."
             )
         for dk in (
             "delay_0_to_1_months",
@@ -1250,13 +1283,15 @@ class ExamManager:
             pct = (correct_count / len(gradable_q_ids)) * 100 if gradable_q_ids else 0.0
             pct_round = round(pct, 1)
             policy = self._read_policy_from_cur(cur)
-            pass_threshold = policy.get("pass_threshold_pct", 80)
-            retake_min = policy.get("retake_min_pct", 70)
+            policy_pass = float(policy.get("pass_threshold_pct", 80))
+            retake_min = float(policy.get("retake_min_pct", 70))
+            effective_pass = float(passing_score_pct) if passing_score_pct is not None else policy_pass
+            effective_retake_min = min(retake_min, effective_pass)
 
-            if pct_round >= pass_threshold:
+            if pct_round >= effective_pass:
                 status = 'passed'
                 rate_outcome = 'PASSED'
-            elif pct_round >= retake_min:
+            elif pct_round >= effective_retake_min:
                 status = 'failed'
                 rate_outcome = 'RETAKE_REQUIRED'
             else:
@@ -1761,16 +1796,18 @@ class ExamManager:
             conn.commit()
             return new_status
 
-    def create_blank_exam(self, title: str, technician_level: str, level_percentage: int) -> int:
+    def create_blank_exam(self, title: str, technician_level: str, level_percentage: int, passing_score: Optional[float] = None) -> int:
         """Creates a blank draft exam for the given level."""
         technician_level = self.normalize_level(technician_level)
         desc = self.LEVEL_DESCRIPTIONS.get(technician_level, '')
+        if passing_score is None:
+            passing_score = self.get_exam_policy().get("pass_threshold_pct", 80)
         with self._get_conn() as conn:
             cur = conn.cursor()
             cur.execute("""
                 INSERT INTO exams (title, description, technician_level, level_percentage, duration, number_of_questions, passing_score, status)
-                VALUES (?, ?, ?, ?, 30, 0, 75, 'draft')
-            """, (title, desc, technician_level, level_percentage))
+                VALUES (?, ?, ?, ?, 30, 0, ?, 'draft')
+            """, (title, desc, technician_level, level_percentage, float(passing_score)))
             conn.commit()
             return cur.lastrowid
 

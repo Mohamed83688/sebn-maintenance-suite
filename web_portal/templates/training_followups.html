@@ -1,7 +1,7 @@
 {% extends "base.html" %}
 {% block title %}Alertes &amp; Suivi Examens — SEBN-TN{% endblock %}
 {% block page_title %}Alertes Éligibilité &amp; Suivi Examens{% endblock %}
-{% block page_subtitle %}Suivi des délais de passage entre niveaux, rattrapages (&lt; {{ policy.pass_threshold_pct }}%) et formations obligatoires (&lt; {{ policy.retake_min_pct }}%){% endblock %}
+{% block page_subtitle %}Suivi des délais de passage entre niveaux, rattrapages ({{ policy.retake_min_pct }}%–{{ policy.pass_threshold_pct }}%) et formations obligatoires (0%–{{ policy.retake_min_pct }}%){% endblock %}
 
 {% block topbar_actions %}
 <a href="{{ url_for('training') }}" class="btn btn-glass btn-sm">
@@ -74,29 +74,56 @@
                 <i class="fa-solid fa-percent"></i>
             </div>
             <div class="kpi-data">
-                <div class="kpi-value" style="font-size:18px;">
-                    &ge; {{ policy.pass_threshold_pct }}% / {{ policy.retake_min_pct }}%
+                <div class="kpi-value" style="font-size:17px;">
+                    {{ policy.retake_min_pct }}% / {{ policy.pass_threshold_pct }}%
                 </div>
-                <div class="kpi-label">Seuils Réussite / Formation Obligatoire</div>
+                <div class="kpi-label">Seuils Formation / Réussite ({{ policy.pass_threshold_pct | note20_fmt }})</div>
             </div>
         </div>
     </div>
 
-    <!-- Current Policy Strip -->
-    <div class="card" style="padding:14px 20px; margin-bottom:24px; background:#FAFAFA; display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:12px;">
-        <div style="font-size:12px; color:var(--text-sec); display:flex; flex-wrap:wrap; gap:14px; align-items:center;">
-            <span><strong style="color:var(--text);">Délais :</strong></span>
-            <span>0→1 : <strong>{{ policy.delay_0_to_1_months }} mois</strong></span>
-            <span>1→2 : <strong>{{ policy.delay_1_to_2_months }} mois</strong></span>
-            <span>2→3 : <strong>{{ policy.delay_2_to_3_months }} mois</strong></span>
-            <span>3→4 : <strong>{{ policy.delay_3_to_4_months }} mois</strong></span>
-            <span>4→5 : <strong>{{ policy.delay_4_to_5_months }} mois</strong></span>
+    <!-- Current Policy Strip + Inline Threshold Config Editor -->
+    <div class="card" style="padding:16px 20px; margin-bottom:24px; background:#FAFAFA;">
+        <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:12px;">
+            <div style="font-size:12px; color:var(--text-sec); display:flex; flex-wrap:wrap; gap:14px; align-items:center;">
+                <span><strong style="color:var(--text);">Délais :</strong></span>
+                <span>0→1 : <strong>{{ policy.delay_0_to_1_months }} mois</strong></span>
+                <span>1→2 : <strong>{{ policy.delay_1_to_2_months }} mois</strong></span>
+                <span>2→3 : <strong>{{ policy.delay_2_to_3_months }} mois</strong></span>
+                <span>3→4 : <strong>{{ policy.delay_3_to_4_months }} mois</strong></span>
+                <span>4→5 : <strong>{{ policy.delay_4_to_5_months }} mois</strong></span>
+            </div>
+            <div style="font-size:12px; color:var(--text-sec); display:flex; gap:10px; flex-wrap:wrap; align-items:center;">
+                <span class="tier-pill tier-training">0%–{{ policy.retake_min_pct }}% (0–{{ policy.retake_min_pct | note20_fmt }}) Formation + Examen</span>
+                <span class="tier-pill tier-retake">{{ policy.retake_min_pct }}%–{{ policy.pass_threshold_pct }}% ({{ policy.retake_min_pct | note20_fmt }}–{{ policy.pass_threshold_pct | note20_fmt }}) Repasser Examen</span>
+                <span class="tier-pill tier-done">&ge; {{ policy.pass_threshold_pct }}% (&ge; {{ policy.pass_threshold_pct | note20_fmt }}) Succès</span>
+                <button type="button" class="btn btn-secondary btn-sm" onclick="document.getElementById('followups-policy-editor').style.display = (document.getElementById('followups-policy-editor').style.display === 'none' ? 'block' : 'none');">
+                    <i class="fa-solid fa-pen-to-square"></i> Modifier Intervalles
+                </button>
+            </div>
         </div>
-        <div style="font-size:12px; color:var(--text-sec); display:flex; gap:12px; flex-wrap:wrap;">
-            <span class="tier-pill tier-done">&ge; {{ policy.pass_threshold_pct }}% Validé</span>
-            <span class="tier-pill tier-retake">{{ policy.retake_min_pct }}%–{{ policy.pass_threshold_pct - 1 }}% Rattrapage (Date)</span>
-            <span class="tier-pill tier-training">&lt; {{ policy.retake_min_pct }}% Formation + Examen ultérieur</span>
-        </div>
+        <form id="followups-policy-editor" method="POST" action="{{ url_for('admin_exam_policy_save') }}" style="display:none; margin-top:14px; padding-top:14px; border-top:1px dashed var(--border);">
+            <input type="hidden" name="next" value="followups">
+            <div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(210px, 1fr)); gap:12px; align-items:end;">
+                <div>
+                    <label class="form-label" style="font-size:11.5px; color:#B91C1C;">0% à ce seuil (%) = Formation + Examen</label>
+                    <input type="number" name="retake_min_pct" min="0" max="100" step="0.5" required value="{{ policy.retake_min_pct }}" class="form-control">
+                </div>
+                <div>
+                    <label class="form-label" style="font-size:11.5px; color:#047857;">À partir de ce seuil (%) = Succès (entre les deux = Repassage)</label>
+                    <input type="number" name="pass_threshold_pct" min="0" max="100" step="0.5" required value="{{ policy.pass_threshold_pct }}" class="form-control">
+                </div>
+                <div style="display:flex; gap:10px; align-items:center; flex-wrap:wrap;">
+                    <label style="display:flex; align-items:center; gap:6px; font-size:12px; cursor:pointer;">
+                        <input type="checkbox" name="sync_exams" value="1" checked style="accent-color:var(--primary);">
+                        <span>Mettre à jour tous les examens</span>
+                    </label>
+                    <button type="submit" class="btn btn-primary btn-sm">
+                        <i class="fa-solid fa-floppy-disk"></i> Enregistrer Config
+                    </button>
+                </div>
+            </div>
+        </form>
     </div>
 
     <!-- Section 1: Exam Followups (Retake Date & Training Required) -->
@@ -104,7 +131,7 @@
         <div style="padding:16px 20px; border-bottom:1px solid var(--border); display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px; background:#FAFAFA;">
             <div style="font-weight:700; font-size:14px; color:var(--text);">
                 <i class="fa-solid fa-calendar-check" style="color:#D97706; margin-right:6px;"></i>
-                Suivi des Échecs — Dates de Repassage (&lt; {{ policy.pass_threshold_pct }}%) &amp; Formations (&lt; {{ policy.retake_min_pct }}%)
+                Suivi des Échecs — Dates de Repassage ({{ policy.retake_min_pct }}%–{{ policy.pass_threshold_pct }}%) &amp; Formations (0%–{{ policy.retake_min_pct }}%)
             </div>
             <span class="badge badge-warning">{{ followups|length }} dossier(s)</span>
         </div>
@@ -136,8 +163,9 @@
                         </td>
                         <td style="text-align:center;">
                             <strong style="font-size:14px; color:{% if f.rate_outcome == 'TRAINING_REQUIRED' %}#B91C1C{% else %}#B45309{% endif %};">
-                                {{ f.percentage }}%
+                                {{ f.percentage | note20_fmt }}
                             </strong>
+                            <div style="font-size:11px; color:var(--text-sec);">{{ f.percentage }}%</div>
                         </td>
                         <td>
                             {% if f.rate_outcome == 'TRAINING_REQUIRED' %}

@@ -196,7 +196,7 @@
                         <i class="fa-solid fa-hourglass-half"></i> <strong>{{ exam.duration }}</strong> minutes
                     </div>
                     <div class="exam-meta-item">
-                        <i class="fa-solid fa-percent"></i> Seuil : <strong>{{ exam.passing_score }}%</strong>
+                        <i class="fa-solid fa-award"></i> Seuil : <strong>{{ exam.passing_score | note20_fmt }}</strong> ({{ exam.passing_score }}%)
                     </div>
                     <div class="exam-meta-item" style="grid-column: span 2; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;" title="{{ exam.source_file }}">
                         <i class="fa-solid fa-file-word"></i> {{ exam.source_file }}

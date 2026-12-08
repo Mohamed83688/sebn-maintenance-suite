@@ -319,7 +319,7 @@
                     {% endfor %}
                 </select>
                 <p style="font-size:11px; color:var(--text-sec); margin-top:4px;">
-                    Pour monter d'un niveau, le technicien doit réussir l'examen du niveau supérieur (seuil : 75%).
+                    Pour monter d'un niveau, le technicien doit réussir l'examen du niveau supérieur (note min. : {{ exam_policy.pass_threshold_pct | note20_fmt if exam_policy else '16/20' }} · {{ exam_policy.pass_threshold_pct if exam_policy else 80 }}%).
                 </p>
             </div>
 
