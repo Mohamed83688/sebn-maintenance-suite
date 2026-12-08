@@ -901,6 +901,36 @@ class OrgChartManager:
         orphan_non_shift_sups = [s for s in shifts_data["NOT_ASSIGNED"]["supervisors"] if s["id"] not in sup_in_non_shift_tl]
         orphan_non_shift_techs = [t for t in shifts_data["NOT_ASSIGNED"]["unassigned_techs"] if t["id"] not in shown_in_tl_team_ids]
 
+        # If a custom section (e.g. PLANNER) has a single dedicated Team Leader in non_shift_teams,
+        # automatically attach unparented members of that section into that Team Leader's column.
+        for scode in list(owned_custom_codes):
+            owners = [t for t in non_shift_teams if t["default_member_code"] == scode]
+            if len(owners) == 1:
+                owner_team = owners[0]
+                unparented = [
+                    e for e in all_employees
+                    if e.get("position_level") == scode
+                    and e["id"] not in shown_in_tl_team_ids
+                    and (not e.get("parent_id") or e.get("parent_id") not in {t["team_leader"]["id"] for t in non_shift_teams})
+                ]
+                for m in unparented:
+                    shown_in_tl_team_ids.add(m["id"])
+                    owner_team["direct_members"].append(m)
+                    owner_team["total"] += 1
+                    grp = next((g for g in owner_team["member_groups"] if g["code"] == scode), None)
+                    if not grp:
+                        lbl = m.get("level_label") or scode
+                        plural_lbl = f"{lbl}s" if not lbl.lower().endswith("s") else lbl
+                        grp = {
+                            "code": scode,
+                            "label": plural_lbl,
+                            "icon": m.get("level_icon") or "fa-solid fa-users",
+                            "color": m.get("level_color") or "#047857",
+                            "members": [],
+                        }
+                        owner_team["member_groups"].append(grp)
+                    grp["members"].append(m)
+
         # Build standalone custom sections list (excluding members/sections already owned inside a Team Leader branch)
         custom_sections = []
         for sec in sections_list:

@@ -577,6 +577,7 @@
     display: inline-flex;
     align-items: center;
     gap: 4px;
+    white-space: nowrap;
 }
 
 .org-card-btn:hover {
@@ -636,15 +637,15 @@
 
 .org-shifts-branch {
     flex: 0 0 auto;
-    width: 960px;
+    width: 820px;
     display: flex;
     flex-direction: column;
     align-items: center;
 }
 
 .org-tl-parallel-branch {
-    flex: 0 0 320px;
-    width: 320px;
+    flex: 0 0 290px;
+    width: 290px;
     display: flex;
     flex-direction: column;
     align-items: center;
@@ -656,8 +657,8 @@
 
 .org-pillars-grid {
     display: grid;
-    grid-template-columns: repeat(3, minmax(290px, 1fr));
-    gap: 20px;
+    grid-template-columns: repeat(3, minmax(255px, 1fr));
+    gap: 14px;
     width: 100%;
     align-items: start;
 }
@@ -712,6 +713,7 @@
     display: inline-flex;
     align-items: center;
     gap: 4px;
+    white-space: nowrap;
 }
 
 .org-pillar-head {
@@ -1380,12 +1382,12 @@
                     <div class="org-stem-v"></div>
 
                     <div class="org-pillar-box pillar-noshift" style="width:100%;">
-                        <div class="org-pillar-head">
+                        <div class="org-pillar-head" style="flex-wrap:wrap; gap:8px;">
                             <div class="org-pillar-title" style="color:#047857;">
                                 <i class="fa-solid fa-people-group"></i> {{ nst.team_name }}
                             </div>
                             <div style="display:flex; align-items:center; gap:6px;">
-                                <span class="shift-pill-noshift">Sans Shift · {{ nst.total }} pers.</span>
+                                <span class="shift-pill-noshift">{{ nst.total }} pers.</span>
                                 {% if is_admin_or_owner %}
                                 <button type="button" class="org-card-btn" onclick="openAssignModalFor('{{ nst.default_member_code }}', 'NOT_ASSIGNED', '{{ nst.team_leader.id }}', '{{ nst.team_name|replace("'", "\\'") }}')" title="Ajouter {{ nst.default_member_label }} sous ce Team Leader">
                                     <i class="fa-solid fa-user-plus"></i> + {{ nst.default_member_label }}
@@ -2210,6 +2212,12 @@ function onAssignLevelPick() {
     const sel = document.getElementById('assign-level');
     const lvl = sel.value;
     const titleInput = document.getElementById('assign-title');
+    const shiftEl = document.getElementById('assign-shift');
+    const userEl = document.getElementById('assign-user-id');
+    const isCustom = !['MANAGER', 'GROUP_LEADER', 'TEAM_LEADER', 'SUPERVISOR', 'TECHNICIAN'].includes(lvl);
+    if (shiftEl && (!userEl || !userEl.value) && (isCustom || lvl === 'TEAM_LEADER')) {
+        shiftEl.value = 'NOT_ASSIGNED';
+    }
     if (!titleInput.value) {
         if (lvl === 'SUPERVISOR') titleInput.value = 'Supervisor Maintenance';
         else if (lvl === 'TEAM_LEADER') titleInput.value = 'Team Leader Maintenance';
