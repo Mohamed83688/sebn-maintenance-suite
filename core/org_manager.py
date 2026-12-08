@@ -14,6 +14,8 @@ Handles:
 import sqlite3
 import logging
 import datetime
+import re
+import unicodedata
 from typing import Dict, Any, List, Optional, Tuple
 
 logger = logging.getLogger("sebn-maintenance")
@@ -277,6 +279,33 @@ class OrgChartManager:
                 )
             """)
 
+            # 3. Custom / Configurable Organizational Sections Table
+            cur.execute("""
+                CREATE TABLE IF NOT EXISTS org_sections (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    code TEXT NOT NULL UNIQUE,
+                    label TEXT NOT NULL,
+                    rank INTEGER NOT NULL DEFAULT 6,
+                    color TEXT NOT NULL DEFAULT '#4338CA',
+                    icon TEXT NOT NULL DEFAULT 'fa-solid fa-layer-group',
+                    badge_class TEXT NOT NULL DEFAULT 'badge-custom',
+                    is_system INTEGER NOT NULL DEFAULT 0,
+                    created_at DATETIME DEFAULT CURRENT_TIMESTAMP
+                )
+            """)
+            for code, meta in POSITION_LEVELS.items():
+                cur.execute("""
+                    INSERT OR IGNORE INTO org_sections (code, label, rank, color, icon, badge_class, is_system)
+                    VALUES (?, ?, ?, ?, ?, ?, 1)
+                """, (
+                    code,
+                    meta["label"],
+                    meta["rank"],
+                    {"MANAGER": "#7C3AED", "GROUP_LEADER": "#2563EB", "TEAM_LEADER": "#0891B2", "SUPERVISOR": "#059669", "TECHNICIAN": "#475569"}.get(code, "#4338CA"),
+                    meta["icon"],
+                    meta["badge_class"],
+                ))
+
             # Indexes
             cur.execute("CREATE INDEX IF NOT EXISTS idx_org_user_id ON org_assignments(user_id)")
             cur.execute("CREATE INDEX IF NOT EXISTS idx_org_matricule ON org_assignments(matricule)")
@@ -471,23 +500,126 @@ class OrgChartManager:
             cur.execute(query, params)
             rows = [dict(r) for r in cur.fetchall()]
 
+        sections_map = self.get_sections_map()
         results = []
         for r in rows:
             seniority_info = calculate_seniority(r.get("hire_date"))
-            lvl_meta = POSITION_LEVELS.get(r["position_level"], {
+            lvl_meta = sections_map.get(r["position_level"], {
                 "label": r["position_level"],
                 "rank": 99,
-                "badge_class": "badge-neutral",
-                "icon": "fa-solid fa-user"
+                "badge_class": "badge-custom",
+                "icon": "fa-solid fa-user",
+                "color": "#4338CA",
+                "is_system": 0,
             })
             r["level_label"] = lvl_meta["label"]
             r["level_rank"] = lvl_meta["rank"]
-            r["level_badge_class"] = lvl_meta["badge_class"]
-            r["level_icon"] = lvl_meta["icon"]
+            r["level_badge_class"] = lvl_meta.get("badge_class", "badge-custom")
+            r["level_icon"] = lvl_meta.get("icon", "fa-solid fa-user")
+            r["level_color"] = lvl_meta.get("color", "#4338CA")
+            r["is_custom_section"] = not bool(lvl_meta.get("is_system", 1))
             r["seniority"] = seniority_info
             results.append(r)
 
+        results.sort(key=lambda item: (item["level_rank"], item.get("shift") or "", (item.get("full_name") or "").lower()))
         return results
+
+    @staticmethod
+    def _slugify_section_code(label: str) -> str:
+        norm = unicodedata.normalize("NFKD", (label or "").strip()).encode("ascii", "ignore").decode("ascii")
+        code = re.sub(r"[^A-Za-z0-9]+", "_", norm).strip("_").upper()
+        return code[:40]
+
+    def get_sections(self) -> List[Dict[str, Any]]:
+        """Return all configured organizational sections (system + custom) ordered by rank."""
+        with self._get_conn() as conn:
+            cur = conn.cursor()
+            cur.execute("""
+                SELECT s.*, COUNT(oa.id) as member_count
+                FROM org_sections s
+                LEFT JOIN org_assignments oa ON oa.position_level = s.code AND oa.is_active = 1
+                GROUP BY s.id
+                ORDER BY s.rank ASC, s.id ASC
+            """)
+            rows = [dict(r) for r in cur.fetchall()]
+        if not rows:
+            return [
+                {**meta, "id": i + 1, "color": "#4338CA", "is_system": 1, "member_count": 0}
+                for i, meta in enumerate(POSITION_LEVELS.values())
+            ]
+        return rows
+
+    def get_sections_map(self) -> Dict[str, Dict[str, Any]]:
+        """Return mapping of section_code -> metadata across built-in and custom sections."""
+        sec_map: Dict[str, Dict[str, Any]] = {
+            k: {**v, "color": "#4338CA", "is_system": 1}
+            for k, v in POSITION_LEVELS.items()
+        }
+        for s in self.get_sections():
+            sec_map[s["code"]] = s
+        return sec_map
+
+    def add_section(
+        self,
+        label: str,
+        rank: int = 6,
+        color: str = "#4338CA",
+        icon: str = "fa-solid fa-layer-group",
+        code: Optional[str] = None,
+    ) -> Tuple[bool, str, Optional[Dict[str, Any]]]:
+        """Manually create a new custom organizational section (e.g. Planner, Méthodes, etc.)."""
+        clean_label = (label or "").strip()
+        if not clean_label:
+            return False, "Le nom de la section est obligatoire.", None
+
+        sec_code = self._slugify_section_code(code or clean_label)
+        if not sec_code:
+            return False, "Nom de section invalide.", None
+
+        try:
+            rank_int = max(1, min(99, int(rank)))
+        except Exception:
+            rank_int = 6
+
+        clean_color = (color or "#4338CA").strip()
+        if not re.match(r"^#[0-9A-Fa-f]{6}$", clean_color):
+            clean_color = "#4338CA"
+        clean_icon = (icon or "fa-solid fa-layer-group").strip() or "fa-solid fa-layer-group"
+
+        with self._get_conn() as conn:
+            cur = conn.cursor()
+            cur.execute("SELECT id FROM org_sections WHERE code = ? OR LOWER(label) = LOWER(?)", (sec_code, clean_label))
+            if cur.fetchone():
+                return False, f"La section '{clean_label}' existe déjà.", None
+
+            cur.execute("""
+                INSERT INTO org_sections (code, label, rank, color, icon, badge_class, is_system)
+                VALUES (?, ?, ?, ?, ?, 'badge-custom', 0)
+            """, (sec_code, clean_label, rank_int, clean_color, clean_icon))
+            new_id = cur.lastrowid
+            conn.commit()
+            cur.execute("SELECT * FROM org_sections WHERE id = ?", (new_id,))
+            created = dict(cur.fetchone())
+
+        return True, f"Section '{clean_label}' ajoutée à l'organigramme.", created
+
+    def delete_section(self, section_id: int) -> Tuple[bool, str]:
+        """Delete a custom (non-system) section if it has no active assigned employees."""
+        with self._get_conn() as conn:
+            cur = conn.cursor()
+            cur.execute("SELECT * FROM org_sections WHERE id = ?", (int(section_id),))
+            sec = cur.fetchone()
+            if not sec:
+                return False, "Section introuvable."
+            if sec["is_system"]:
+                return False, "Les sections principales par défaut ne peuvent pas être supprimées."
+            cur.execute("SELECT COUNT(*) as cnt FROM org_assignments WHERE position_level = ? AND is_active = 1", (sec["code"],))
+            cnt = cur.fetchone()["cnt"]
+            if cnt > 0:
+                return False, f"Impossible de supprimer '{sec['label']}' : {cnt} employé(s) y sont encore affectés."
+            cur.execute("DELETE FROM org_sections WHERE id = ?", (int(section_id),))
+            conn.commit()
+            return True, f"Section '{sec['label']}' supprimée."
 
     def get_assignment_by_id(self, assignment_id: int) -> Optional[Dict[str, Any]]:
         """Returns single assignment details with seniority and supervisor info."""
@@ -538,17 +670,13 @@ class OrgChartManager:
           - Also provides statistics: total employees, per-shift counts, average seniority.
         """
         all_employees = self.get_all_assignments({"is_active": 1})
+        sections_list = self.get_sections()
+        sections_map = {s["code"]: s for s in sections_list}
 
         # Calculate statistics
         total = len(all_employees)
         shift_counts = {"A": 0, "B": 0, "C": 0, "NOT_ASSIGNED": 0}
-        level_counts = {
-            "MANAGER": 0,
-            "GROUP_LEADER": 0,
-            "TEAM_LEADER": 0,
-            "SUPERVISOR": 0,
-            "TECHNICIAN": 0
-        }
+        level_counts = {k: 0 for k in sections_map}
         total_seniority_days = 0
         seniority_count = 0
 
@@ -585,6 +713,7 @@ class OrgChartManager:
             "team_leaders_count": level_counts.get("TEAM_LEADER", 0),
             "supervisors_count": level_counts.get("SUPERVISOR", 0),
             "technicians_count": level_counts.get("TECHNICIAN", 0),
+            "custom_sections_count": sum(1 for s in sections_list if not s.get("is_system")),
             "avg_seniority": avg_seniority_str
         }
 
@@ -592,13 +721,6 @@ class OrgChartManager:
         emp_map = {emp["id"]: dict(emp) for emp in all_employees}
         for emp in emp_map.values():
             emp["children"] = []
-
-        # Separate levels according to the exact 5-level SEBN-TN hierarchy:
-        # Level 1: Manager
-        # Level 2: Group Leader
-        # Level 3: Team Leader
-        # Level 4: Supervisor (Shift A, Shift B, Shift C)
-        # Level 5: Technician (under Supervisor in Shift A, Shift B, Shift C)
 
         shifts_data = {
             "A": {"supervisors": [], "unassigned_techs": [], "total": 0},
@@ -625,6 +747,7 @@ class OrgChartManager:
                 group_leaders.append(emp)
             elif lvl == "TEAM_LEADER":
                 emp["supervisors"] = []
+                emp["direct_members"] = []
                 team_leaders.append(emp)
             elif lvl == "SUPERVISOR":
                 emp["technicians"] = []
@@ -655,25 +778,74 @@ class OrgChartManager:
             if tl:
                 tl["supervisors"].append(sup)
 
-        # Link Technicians under their respective Supervisor
+        # Link Technicians & direct team members (including non-shift teams under a Team Leader)
+        unlinked_non_shift_members = []
         for emp in all_employees:
-            if emp.get("position_level") == "TECHNICIAN":
-                shift = (emp.get("shift") or "NOT_ASSIGNED").upper()
-                if shift not in shifts_data:
-                    shift = "NOT_ASSIGNED"
-                p_id = emp.get("parent_id")
+            lvl = emp.get("position_level")
+            shift = (emp.get("shift") or "NOT_ASSIGNED").upper()
+            if shift not in shifts_data:
+                shift = "NOT_ASSIGNED"
+            p_id = emp.get("parent_id")
 
+            if lvl == "TECHNICIAN":
                 target_sup = next((s for s in shifts_data[shift]["supervisors"] if s["id"] == p_id), None)
                 if not target_sup and p_id:
                     target_sup = next((s for s in all_sups if s["id"] == p_id), None)
-
                 if target_sup:
                     target_sup["technicians"].append(emp)
                 else:
-                    shifts_data[shift]["unassigned_techs"].append(emp)
+                    target_tl = next((t for t in team_leaders if t["id"] == p_id), None) if p_id else None
+                    if target_tl:
+                        target_tl["direct_members"].append(emp)
+                    else:
+                        shifts_data[shift]["unassigned_techs"].append(emp)
+            elif lvl not in POSITION_LEVELS:
+                target_tl = next((t for t in team_leaders if t["id"] == p_id), None) if p_id else None
+                if target_tl:
+                    target_tl["direct_members"].append(emp)
+                elif shift == "NOT_ASSIGNED":
+                    unlinked_non_shift_members.append(emp)
 
         for s_key, s_data in shifts_data.items():
             s_data["total"] = len(s_data["supervisors"]) + sum(len(s["technicians"]) for s in s_data["supervisors"]) + len(s_data["unassigned_techs"])
+
+        # Build dedicated non-shift teams (Team Leaders without Shift A/B/C, or with non-shift members/supervisors)
+        non_shift_teams = []
+        sup_in_non_shift_tl = set()
+        for tl in team_leaders:
+            tl_shift = (tl.get("shift") or "NOT_ASSIGNED").upper()
+            ns_sups = [s for s in tl.get("supervisors", []) if (s.get("shift") or "NOT_ASSIGNED").upper() == "NOT_ASSIGNED"]
+            ns_direct = [m for m in tl.get("direct_members", []) if (m.get("shift") or "NOT_ASSIGNED").upper() == "NOT_ASSIGNED"]
+            if tl_shift == "NOT_ASSIGNED" or ns_sups or ns_direct:
+                for s in ns_sups:
+                    sup_in_non_shift_tl.add(s["id"])
+                team_label = (tl.get("team_name") or "").strip() or (tl.get("group_name") or "").strip() or f"Équipe {tl['full_name']}"
+                member_total = 1 + len(ns_direct) + sum(1 + len(s.get("technicians", [])) for s in ns_sups)
+                non_shift_teams.append({
+                    "team_leader": tl,
+                    "team_name": team_label,
+                    "supervisors": ns_sups,
+                    "direct_members": ns_direct,
+                    "total": member_total,
+                })
+
+        orphan_non_shift_sups = [s for s in shifts_data["NOT_ASSIGNED"]["supervisors"] if s["id"] not in sup_in_non_shift_tl]
+        orphan_non_shift_techs = shifts_data["NOT_ASSIGNED"]["unassigned_techs"]
+
+        # Build custom sections list (each user-added section like Planner, Méthodes, etc.)
+        custom_sections = []
+        for sec in sections_list:
+            if not sec.get("is_system"):
+                members = [e for e in all_employees if e.get("position_level") == sec["code"]]
+                custom_sections.append({
+                    "id": sec["id"],
+                    "code": sec["code"],
+                    "label": sec["label"],
+                    "rank": sec["rank"],
+                    "color": sec.get("color") or "#4338CA",
+                    "icon": sec.get("icon") or "fa-solid fa-layer-group",
+                    "members": members,
+                })
 
         # Build recursive hierarchy tree (linking children to parent)
         roots = []
@@ -688,6 +860,15 @@ class OrgChartManager:
             "stats": stats,
             "all_employees": all_employees,
             "tree_roots": roots,
+            "sections": sections_list,
+            "custom_sections": custom_sections,
+            "non_shift_teams": non_shift_teams,
+            "orphan_non_shift": {
+                "supervisors": orphan_non_shift_sups,
+                "unassigned_techs": orphan_non_shift_techs,
+                "custom_members": unlinked_non_shift_members,
+                "total": len(orphan_non_shift_sups) + sum(len(s.get("technicians", [])) for s in orphan_non_shift_sups) + len(orphan_non_shift_techs),
+            },
             "levels": {
                 "managers": managers,
                 "group_leaders": group_leaders,
@@ -716,9 +897,10 @@ class OrgChartManager:
         Supports selecting an existing user account OR creating/assigning an employee directly.
         Permits custom name and matricule editing independent of web authentication privileges.
         """
+        sections_map = self.get_sections_map()
         position_level = position_level.upper().strip()
-        if position_level not in POSITION_LEVELS:
-            return False, f"Niveau de poste invalide: {position_level}", None
+        if position_level not in sections_map:
+            return False, f"Niveau de poste / section invalide: {position_level}", None
 
         shift = shift.upper().strip() if shift else "NOT_ASSIGNED"
         if shift not in VALID_SHIFTS:
@@ -738,7 +920,7 @@ class OrgChartManager:
                 cur.execute("""
                     INSERT INTO users (name, matricule, username, password_hash, role, shift, is_active, hire_date)
                     VALUES (?, ?, ?, 'INACTIVE_ORG_ONLY', 'TECHNICIAN', ?, 1, ?)
-                """, (full_name, matricule, unique_uname, shift if shift in ('A','B','C') else 'A', hire_date))
+                """, (full_name, matricule, unique_uname, shift if shift in ('A','B','C') else '', hire_date))
                 user_id = cur.lastrowid
             else:
                 # Existing user
@@ -773,7 +955,7 @@ class OrgChartManager:
                     WHERE id = ?
                 """, (matricule, full_name, position_level, job_title, shift, group_name, team_name, parent_id, hire_date, notes, asgn_id))
 
-                action_type = "PROMOTION" if POSITION_LEVELS.get(position_level, {}).get("rank", 99) < POSITION_LEVELS.get(old_lvl, {}).get("rank", 99) else "MODIFICATION"
+                action_type = "PROMOTION" if sections_map.get(position_level, {}).get("rank", 99) < sections_map.get(old_lvl, {}).get("rank", 99) else "MODIFICATION"
                 if old_shift != shift:
                     action_type = "CHANGEMENT_SHIFT"
 
@@ -837,9 +1019,10 @@ class OrgChartManager:
         Updates an existing employee's organizational assignment, position, shift, superior, hire date,
         and allows updating their full name and matricule directly.
         """
+        sections_map = self.get_sections_map()
         position_level = position_level.upper().strip()
-        if position_level not in POSITION_LEVELS:
-            return False, f"Niveau de poste invalide: {position_level}"
+        if position_level not in sections_map:
+            return False, f"Niveau de poste / section invalide: {position_level}"
 
         shift = shift.upper().strip() if shift else "NOT_ASSIGNED"
         if shift not in VALID_SHIFTS:
@@ -880,8 +1063,8 @@ class OrgChartManager:
                 details_list.append(f"Matricule: '{old_mat}' -> '{new_mat}'")
 
             if old_lvl != position_level:
-                old_rank = POSITION_LEVELS.get(old_lvl, {}).get("rank", 99)
-                new_rank = POSITION_LEVELS.get(position_level, {}).get("rank", 99)
+                old_rank = sections_map.get(old_lvl, {}).get("rank", 99)
+                new_rank = sections_map.get(position_level, {}).get("rank", 99)
                 action_type = "PROMOTION" if new_rank < old_rank else "CHANGEMENT_POSTE"
                 details_list.append(f"Poste: {old_lvl} -> {position_level}")
 

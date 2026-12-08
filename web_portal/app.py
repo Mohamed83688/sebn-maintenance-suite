@@ -3649,6 +3649,7 @@ def organigramme_view():
     unassigned = org_mgr.get_unassigned_users() if is_admin_or_owner else []
     history = org_mgr.get_assignment_history(limit=50)
     groups_teams = org_mgr.get_groups_and_teams()
+    sections = org_mgr.get_sections()
 
     return render_template(
         'organigramme.html',
@@ -3659,7 +3660,8 @@ def organigramme_view():
         unassigned=unassigned,
         history=history,
         groups_teams=groups_teams,
-        position_levels=POSITION_LEVELS
+        position_levels=POSITION_LEVELS,
+        org_sections=sections
     )
 
 
@@ -3751,8 +3753,9 @@ def api_org_assign():
 
     if not user_id and not full_name:
         return jsonify({'success': False, 'message': 'Veuillez sélectionner un compte ou renseigner le nom de l\'employé.'}), 400
-    if not pos_level or pos_level not in POSITION_LEVELS:
-        return jsonify({'success': False, 'message': 'Niveau hiérarchique invalide.'}), 400
+    valid_sections = org_mgr.get_sections_map()
+    if not pos_level or pos_level not in valid_sections:
+        return jsonify({'success': False, 'message': 'Section / niveau hiérarchique invalide.'}), 400
     if not job_title:
         return jsonify({'success': False, 'message': 'L\'intitulé du poste est obligatoire.'}), 400
 
@@ -3814,8 +3817,9 @@ def api_org_update():
 
     if not asgn_id:
         return jsonify({'success': False, 'message': 'Identifiant d\'affectation manquant.'}), 400
-    if not pos_level or pos_level not in POSITION_LEVELS:
-        return jsonify({'success': False, 'message': 'Niveau hiérarchique invalide.'}), 400
+    valid_sections = org_mgr.get_sections_map()
+    if not pos_level or pos_level not in valid_sections:
+        return jsonify({'success': False, 'message': 'Section / niveau hiérarchique invalide.'}), 400
     if not job_title:
         return jsonify({'success': False, 'message': 'L\'intitulé du poste est obligatoire.'}), 400
 
@@ -3900,6 +3904,40 @@ def api_org_remove():
         return jsonify({'success': False, 'message': 'Identifiant d\'affectation manquant.'}), 400
 
     ok, msg = org_mgr.remove_from_org(asgn_id, changed_by=changed_by)
+    if ok:
+        flash(msg, "info")
+        return jsonify({'success': True, 'message': msg})
+    return jsonify({'success': False, 'message': msg}), 400
+
+
+@app.route('/api/org/sections', methods=['GET'])
+@login_required
+def api_org_sections_list():
+    """Return all organizational sections (built-in + manually added custom sections)."""
+    return jsonify({'sections': org_mgr.get_sections()})
+
+
+@app.route('/api/org/sections', methods=['POST'])
+@admin_required
+def api_org_sections_add():
+    """Manually add a new organizational section (e.g. Planner, Méthodes, Support)."""
+    data = request.get_json(silent=True) or request.form
+    label = str(data.get('label', '')).strip()
+    rank = data.get('rank', 6)
+    color = str(data.get('color', '#4338CA')).strip()
+    icon = str(data.get('icon', 'fa-solid fa-layer-group')).strip()
+    ok, msg, sec = org_mgr.add_section(label=label, rank=rank, color=color, icon=icon)
+    if ok:
+        flash(msg, "success")
+        return jsonify({'success': True, 'message': msg, 'section': sec})
+    return jsonify({'success': False, 'message': msg}), 400
+
+
+@app.route('/api/org/sections/<int:section_id>/delete', methods=['POST'])
+@admin_required
+def api_org_sections_delete(section_id: int):
+    """Delete a custom organizational section if unused."""
+    ok, msg = org_mgr.delete_section(section_id)
     if ok:
         flash(msg, "info")
         return jsonify({'success': True, 'message': msg})

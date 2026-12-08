@@ -10,6 +10,9 @@
     <button class="btn btn-primary btn-sm" onclick="openAssignModal()">
         <i class="fa-solid fa-user-plus"></i> Affecter un Employé
     </button>
+    <button class="btn btn-secondary btn-sm" onclick="openSectionModal()" style="border-color:#C7D2FE; color:var(--primary); background:#EEF2FF;">
+        <i class="fa-solid fa-layer-group"></i> + Nouvelle Section
+    </button>
     <button class="btn btn-secondary btn-sm" onclick="openQuickMoveModal()">
         <i class="fa-solid fa-arrow-right-arrow-left"></i> Déplacer / Shift
     </button>
@@ -640,6 +643,39 @@
 .org-pillar-box.pillar-a { border-top: 4px solid #0891B2; }
 .org-pillar-box.pillar-b { border-top: 4px solid #7C3AED; }
 .org-pillar-box.pillar-c { border-top: 4px solid #D97706; }
+.org-pillar-box.pillar-noshift { border-top: 4px solid #10B981; }
+
+.org-custom-sections-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(310px, 1fr));
+    gap: 20px;
+    width: 100%;
+    margin-bottom: 12px;
+}
+
+.org-section-box {
+    background: var(--bg-page);
+    border-radius: 16px;
+    border: 1px solid var(--border);
+    padding: 18px;
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    box-shadow: var(--shadow-xs);
+}
+
+.shift-pill-noshift {
+    background: #ECFDF5;
+    color: #047857;
+    border: 1px solid #A7F3D0;
+    border-radius: 20px;
+    font-size: 10.5px;
+    font-weight: 700;
+    padding: 2px 8px;
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+}
 
 .org-pillar-head {
     display: flex;
@@ -946,13 +982,14 @@
     {% endif %}
 
     <div class="org-emp-badges">
-        <span class="role-badge role-{{ emp.position_level|lower }}">
+        <span class="role-badge role-{{ emp.position_level|lower }}"
+              {% if emp.is_custom_section %}style="background:{{ emp.level_color }}18; color:{{ emp.level_color }}; border:1px solid {{ emp.level_color }}40;"{% endif %}>
             <i class="{{ emp.level_icon }}"></i> {{ emp.level_label }}
         </span>
         {% if emp.shift == 'A' %}<span class="shift-pill-a">Shift A</span>
         {% elif emp.shift == 'B' %}<span class="shift-pill-b">Shift B</span>
         {% elif emp.shift == 'C' %}<span class="shift-pill-c">Shift C</span>
-        {% else %}<span class="shift-pill-none">Général</span>{% endif %}
+        {% else %}<span class="shift-pill-noshift">Sans Shift</span>{% endif %}
         <span class="org-emp-mat-badge">{{ emp.matricule }}</span>
     </div>
 
@@ -1049,20 +1086,18 @@
 
         <div class="org-filter-actions">
             <select class="org-form-select" id="org-shift-filter" onchange="filterOrgContent()">
-                <option value="ALL">Tous les Shifts (A, B, C)</option>
+                <option value="ALL">Tous (Shifts A, B, C &amp; Sans Shift)</option>
                 <option value="A">Shift A</option>
                 <option value="B">Shift B</option>
                 <option value="C">Shift C</option>
-                <option value="NOT_ASSIGNED">Direction / Non assigné</option>
+                <option value="NOT_ASSIGNED">Sans Shift (Équipe Hors Shift / Direction)</option>
             </select>
 
             <select class="org-form-select" id="org-level-filter" onchange="filterOrgContent()">
-                <option value="ALL">Tous les Niveaux</option>
-                <option value="MANAGER">1. Manager</option>
-                <option value="GROUP_LEADER">2. Group Leader</option>
-                <option value="TEAM_LEADER">3. Team Leader</option>
-                <option value="SUPERVISOR">4. Supervisor</option>
-                <option value="TECHNICIAN">5. Technician</option>
+                <option value="ALL">Toutes les Sections / Niveaux</option>
+                {% for sec in org_sections %}
+                    <option value="{{ sec.code }}">{{ sec.rank }}. {{ sec.label }}</option>
+                {% endfor %}
             </select>
 
             <div class="org-tab-switcher">
@@ -1111,12 +1146,53 @@
                 {% endfor %}
             </div>
 
+            {% if tree.custom_sections %}
+            <div class="org-shifts-wrapper" style="margin-top:18px; padding-top:20px;">
+                <div class="org-shifts-section-title">
+                    <i class="fa-solid fa-layer-group" style="color:var(--primary);"></i> Sections Personnalisées (Planner, Méthodes, Support...)
+                </div>
+                <div class="org-custom-sections-grid">
+                    {% for csec in tree.custom_sections %}
+                    <div class="org-section-box" data-custom-section="{{ csec.code }}" style="border-top: 4px solid {{ csec.color }};">
+                        <div class="org-pillar-head">
+                            <div class="org-pillar-title" style="color:{{ csec.color }};">
+                                <i class="{{ csec.icon }}"></i> {{ csec.label }}
+                            </div>
+                            <div style="display:flex; align-items:center; gap:6px;">
+                                <span class="badge" style="background:{{ csec.color }}18; color:{{ csec.color }}; font-weight:700;">{{ csec.members|length }} pers.</span>
+                                {% if is_admin_or_owner %}
+                                <button type="button" class="org-card-btn" onclick="openAssignModalFor('{{ csec.code }}', 'NOT_ASSIGNED', '', '{{ csec.label|replace("'", "\\'") }}')" title="Ajouter un membre dans cette section">
+                                    <i class="fa-solid fa-plus"></i>
+                                </button>
+                                {% if csec.members|length == 0 %}
+                                <button type="button" class="org-card-btn btn-del" onclick="deleteOrgSection({{ csec.id }}, '{{ csec.label|replace("'", "\\'") }}')" title="Supprimer cette section vide">
+                                    <i class="fa-solid fa-trash-can"></i>
+                                </button>
+                                {% endif %}
+                                {% endif %}
+                            </div>
+                        </div>
+                        <div class="org-pillar-list">
+                            {% for mem in csec.members %}
+                                {{ render_tree_emp_card(mem, is_admin_or_owner) }}
+                            {% else %}
+                                <div class="org-no-sup-notice">
+                                    <i class="fa-solid fa-circle-info"></i> Aucun membre affecté à « {{ csec.label }} »
+                                </div>
+                            {% endfor %}
+                        </div>
+                    </div>
+                    {% endfor %}
+                </div>
+            </div>
+            {% endif %}
+
             <div class="org-stem-v"></div>
 
-            <!-- LEVEL 4 & 5: SHIFT PILLARS SECTION (Shift A, Shift B, Shift C) -->
+            <!-- LEVEL 4 & 5: SHIFT PILLARS + NON-SHIFT TEAMS SECTION -->
             <div class="org-shifts-wrapper">
                 <div class="org-shifts-section-title">
-                    <i class="fa-solid fa-layer-group" style="color:var(--primary);"></i> Répartition Opérationnelle par Shift (Superviseurs &amp; Techniciens)
+                    <i class="fa-solid fa-layer-group" style="color:var(--primary);"></i> Répartition Opérationnelle par Shift &amp; Équipes Sans Shift
                 </div>
 
                 <div class="org-pillars-grid">
@@ -1286,6 +1362,112 @@
                         </div>
                     </div>
 
+                    {% for nst in tree.non_shift_teams %}
+                    <!-- ── NON-SHIFT TEAM PILLAR ─────────────────────── -->
+                    <div class="org-pillar-box pillar-noshift" data-shift-box="NOT_ASSIGNED">
+                        <div class="org-pillar-head">
+                            <div class="org-pillar-title" style="color:#047857;">
+                                <i class="fa-solid fa-people-group"></i> {{ nst.team_name }}
+                            </div>
+                            <div style="display:flex; align-items:center; gap:6px;">
+                                <span class="shift-pill-noshift">Sans Shift · {{ nst.total }} pers.</span>
+                                {% if is_admin_or_owner %}
+                                <button type="button" class="org-card-btn" onclick="openAssignModalFor('TECHNICIAN', 'NOT_ASSIGNED', '{{ nst.team_leader.id }}', '{{ nst.team_name|replace("'", "\\'") }}')" title="Ajouter un membre dans cette équipe sans shift">
+                                    <i class="fa-solid fa-user-plus"></i>
+                                </button>
+                                {% endif %}
+                            </div>
+                        </div>
+
+                        <div class="org-pillar-list">
+                            <div class="org-supervisor-branch" style="border-left:3px solid #10B981;">
+                                <div style="font-size:10.5px; font-weight:800; text-transform:uppercase; color:#047857; margin-bottom:2px;">
+                                    <i class="fa-solid fa-user-tie"></i> Team Leader (Sans Shift)
+                                </div>
+                                {{ render_tree_emp_card(nst.team_leader, is_admin_or_owner) }}
+
+                                {% if nst.direct_members %}
+                                <div class="org-tech-branch-header" style="color:#047857;">
+                                    <span><i class="fa-solid fa-users"></i> Membres de l'équipe</span>
+                                    <span class="org-tech-count-badge" style="background:#D1FAE5; color:#065F46;">{{ nst.direct_members|length }}</span>
+                                </div>
+                                <div class="org-tech-subgrid" style="border-left-color:#6EE7B7;">
+                                    {% for mem in nst.direct_members %}
+                                        {{ render_tree_emp_card(mem, is_admin_or_owner) }}
+                                    {% endfor %}
+                                </div>
+                                {% endif %}
+                            </div>
+
+                            {% for sup in nst.supervisors %}
+                            <div class="org-supervisor-branch">
+                                {{ render_tree_emp_card(sup, is_admin_or_owner) }}
+                                <div class="org-tech-branch-header">
+                                    <span><i class="fa-solid fa-wrench"></i> Techniciens</span>
+                                    <span class="org-tech-count-badge">{{ sup.technicians|length }}</span>
+                                </div>
+                                <div class="org-tech-subgrid">
+                                    {% for tech in sup.technicians %}
+                                        {{ render_tree_emp_card(tech, is_admin_or_owner) }}
+                                    {% else %}
+                                        <div class="org-no-techs-notice">
+                                            <i class="fa-solid fa-circle-info"></i> Aucun technicien rattaché
+                                        </div>
+                                    {% endfor %}
+                                </div>
+                            </div>
+                            {% endfor %}
+
+                            {% if not nst.supervisors and not nst.direct_members %}
+                            <div class="org-no-sup-notice">
+                                <i class="fa-solid fa-circle-info"></i> Équipe prête — cliquez sur <strong>+</strong> pour ajouter des membres sans shift sous ce Team Leader.
+                            </div>
+                            {% endif %}
+                        </div>
+                    </div>
+                    {% endfor %}
+
+                    {% if tree.orphan_non_shift and (tree.orphan_non_shift.supervisors or tree.orphan_non_shift.unassigned_techs) %}
+                    <!-- ── OTHER NON-SHIFT MEMBERS ────────────────────── -->
+                    <div class="org-pillar-box pillar-noshift" data-shift-box="NOT_ASSIGNED">
+                        <div class="org-pillar-head">
+                            <div class="org-pillar-title" style="color:#047857;">
+                                <i class="fa-solid fa-users-rectangle"></i> Équipe Générale (Sans Shift)
+                            </div>
+                            <span class="shift-pill-noshift">{{ tree.orphan_non_shift.total }} pers.</span>
+                        </div>
+                        <div class="org-pillar-list">
+                            {% for sup in tree.orphan_non_shift.supervisors %}
+                            <div class="org-supervisor-branch">
+                                {{ render_tree_emp_card(sup, is_admin_or_owner) }}
+                                <div class="org-tech-branch-header">
+                                    <span><i class="fa-solid fa-wrench"></i> Techniciens (Sans Shift)</span>
+                                    <span class="org-tech-count-badge">{{ sup.technicians|length }}</span>
+                                </div>
+                                <div class="org-tech-subgrid">
+                                    {% for tech in sup.technicians %}
+                                        {{ render_tree_emp_card(tech, is_admin_or_owner) }}
+                                    {% endfor %}
+                                </div>
+                            </div>
+                            {% endfor %}
+                            {% if tree.orphan_non_shift.unassigned_techs %}
+                            <div class="org-supervisor-branch" style="background:#F8FAFC; border-style:dashed;">
+                                <div class="org-tech-branch-header" style="border-top:none; padding-top:0; color:#047857;">
+                                    <span><i class="fa-solid fa-wrench"></i> Techniciens Sans Shift</span>
+                                    <span class="org-tech-count-badge" style="background:#D1FAE5; color:#065F46;">{{ tree.orphan_non_shift.unassigned_techs|length }}</span>
+                                </div>
+                                <div class="org-tech-subgrid" style="border-left-color:#6EE7B7;">
+                                    {% for tech in tree.orphan_non_shift.unassigned_techs %}
+                                        {{ render_tree_emp_card(tech, is_admin_or_owner) }}
+                                    {% endfor %}
+                                </div>
+                            </div>
+                            {% endif %}
+                        </div>
+                    </div>
+                    {% endif %}
+
                 </div>
             </div>
 
@@ -1324,13 +1506,18 @@
                         </div>
                     </td>
                     <td><span style="font-family:var(--font-mono); font-weight:700; color:var(--primary);">{{ emp.matricule }}</span></td>
-                    <td><span class="role-badge role-{{ emp.position_level|lower }}">{{ emp.level_label }}</span></td>
+                    <td>
+                        <span class="role-badge role-{{ emp.position_level|lower }}"
+                              {% if emp.is_custom_section %}style="background:{{ emp.level_color }}18; color:{{ emp.level_color }}; border:1px solid {{ emp.level_color }}40;"{% endif %}>
+                            {{ emp.level_label }}
+                        </span>
+                    </td>
                     <td style="font-weight:600; color:var(--text);">{{ emp.job_title }}</td>
                     <td>
                         {% if emp.shift == 'A' %}<span class="shift-pill-a"><i class="fa-solid fa-sun"></i> Shift A</span>
                         {% elif emp.shift == 'B' %}<span class="shift-pill-b"><i class="fa-solid fa-cloud-sun"></i> Shift B</span>
                         {% elif emp.shift == 'C' %}<span class="shift-pill-c"><i class="fa-solid fa-moon"></i> Shift C</span>
-                        {% else %}<span class="shift-pill-none">Direction</span>{% endif %}
+                        {% else %}<span class="shift-pill-noshift">Sans Shift</span>{% endif %}
                     </td>
                     <td>
                         {% if emp.parent_name %}
@@ -1425,13 +1612,11 @@
 
                 <div class="grid-2">
                     <div class="form-group">
-                        <label class="form-label" style="font-weight:700;">Niveau Hiérarchique <span style="color:var(--danger);">*</span></label>
+                        <label class="form-label" style="font-weight:700;">Section / Niveau Hiérarchique <span style="color:var(--danger);">*</span></label>
                         <select class="form-control" name="position_level" id="assign-level" required onchange="onAssignLevelPick()">
-                            <option value="MANAGER">1. Manager</option>
-                            <option value="GROUP_LEADER">2. Group Leader</option>
-                            <option value="TEAM_LEADER">3. Team Leader</option>
-                            <option value="SUPERVISOR">4. Supervisor</option>
-                            <option value="TECHNICIAN" selected>5. Technician</option>
+                            {% for sec in org_sections %}
+                                <option value="{{ sec.code }}" {% if sec.code == 'TECHNICIAN' %}selected{% endif %}>{{ sec.rank }}. {{ sec.label }}</option>
+                            {% endfor %}
                         </select>
                     </div>
                     <div class="form-group">
@@ -1440,7 +1625,7 @@
                             <option value="A">Shift A</option>
                             <option value="B">Shift B</option>
                             <option value="C">Shift C</option>
-                            <option value="NOT_ASSIGNED">Direction / Non assigné</option>
+                            <option value="NOT_ASSIGNED">Sans Shift (Équipe Hors Shift / Direction)</option>
                         </select>
                     </div>
                 </div>
@@ -1517,13 +1702,11 @@
 
                 <div class="grid-2">
                     <div class="form-group">
-                        <label class="form-label" style="font-weight:700;">Niveau Hiérarchique <span style="color:var(--danger);">*</span></label>
+                        <label class="form-label" style="font-weight:700;">Section / Niveau Hiérarchique <span style="color:var(--danger);">*</span></label>
                         <select class="form-control" name="position_level" id="edit-level" required>
-                            <option value="MANAGER">1. Manager</option>
-                            <option value="GROUP_LEADER">2. Group Leader</option>
-                            <option value="TEAM_LEADER">3. Team Leader</option>
-                            <option value="SUPERVISOR">4. Supervisor</option>
-                            <option value="TECHNICIAN">5. Technician</option>
+                            {% for sec in org_sections %}
+                                <option value="{{ sec.code }}">{{ sec.rank }}. {{ sec.label }}</option>
+                            {% endfor %}
                         </select>
                     </div>
                     <div class="form-group">
@@ -1532,7 +1715,7 @@
                             <option value="A">Shift A</option>
                             <option value="B">Shift B</option>
                             <option value="C">Shift C</option>
-                            <option value="NOT_ASSIGNED">Direction / Non assigné</option>
+                            <option value="NOT_ASSIGNED">Sans Shift (Équipe Hors Shift / Direction)</option>
                         </select>
                     </div>
                 </div>
@@ -1610,7 +1793,7 @@
                         <option value="A">Shift A</option>
                         <option value="B">Shift B</option>
                         <option value="C">Shift C</option>
-                        <option value="NOT_ASSIGNED">Direction / Non assigné</option>
+                        <option value="NOT_ASSIGNED">Sans Shift (Équipe Hors Shift / Direction)</option>
                     </select>
                 </div>
 
@@ -1629,6 +1812,85 @@
                 <button type="submit" class="btn btn-primary"><i class="fa-solid fa-check"></i> Confirmer le Déplacement</button>
             </div>
         </form>
+    </div>
+</div>
+
+<!-- 3B. MODAL ADD / MANAGE SECTIONS (ADMIN ONLY) -->
+<div class="modal-overlay" id="modal-sections">
+    <div class="modal-box" style="max-width:560px;">
+        <div class="modal-header">
+            <div class="modal-title"><i class="fa-solid fa-layer-group" style="color:var(--primary);"></i> Gérer &amp; Ajouter des Sections Organigramme</div>
+            <div class="modal-close" onclick="closeModal('modal-sections')"><i class="fa-solid fa-xmark"></i></div>
+        </div>
+        <div class="modal-body">
+            <form id="form-add-section" onsubmit="submitAddSection(event)" style="background:var(--bg-page); border:1px solid var(--border); border-radius:12px; padding:14px;">
+                <div style="font-size:12px; font-weight:800; color:var(--text); margin-bottom:10px;">
+                    <i class="fa-solid fa-plus-circle" style="color:var(--primary);"></i> Ajouter une Nouvelle Section Manuellement (ex: Planner, Méthodes, Support...)
+                </div>
+                <div class="grid-2" style="gap:10px;">
+                    <div class="form-group" style="margin-bottom:8px;">
+                        <label class="form-label" style="font-size:11.5px; font-weight:700;">Nom de la section *</label>
+                        <input type="text" class="form-control" name="label" id="sec-label" required placeholder="Ex: Planner, Méthodes, Magasinier...">
+                    </div>
+                    <div class="form-group" style="margin-bottom:8px;">
+                        <label class="form-label" style="font-size:11.5px; font-weight:700;">Rang hiérarchique (1–99)</label>
+                        <input type="number" class="form-control" name="rank" id="sec-rank" min="1" max="99" value="6">
+                    </div>
+                </div>
+                <div class="grid-2" style="gap:10px;">
+                    <div class="form-group" style="margin-bottom:8px;">
+                        <label class="form-label" style="font-size:11.5px; font-weight:700;">Icône</label>
+                        <select class="form-control" name="icon" id="sec-icon">
+                            <option value="fa-solid fa-calendar-days">Planification (Planner)</option>
+                            <option value="fa-solid fa-user-tie">Team Leader / Responsable</option>
+                            <option value="fa-solid fa-wrench">Technicien / Maintenance</option>
+                            <option value="fa-solid fa-gears">Méthodes / Process</option>
+                            <option value="fa-solid fa-boxes-stacked">Magasin / PDR</option>
+                            <option value="fa-solid fa-shield-halved">Qualité / HSE</option>
+                            <option value="fa-solid fa-layer-group">Général / Équipe</option>
+                        </select>
+                    </div>
+                    <div class="form-group" style="margin-bottom:8px;">
+                        <label class="form-label" style="font-size:11.5px; font-weight:700;">Couleur</label>
+                        <input type="color" class="form-control" name="color" id="sec-color" value="#0284C7" style="height:38px; padding:4px;">
+                    </div>
+                </div>
+                <div style="display:flex; justify-content:flex-end; margin-top:6px;">
+                    <button type="submit" class="btn btn-primary btn-sm"><i class="fa-solid fa-plus"></i> Créer la Section</button>
+                </div>
+            </form>
+
+            <div>
+                <div style="font-size:11.5px; font-weight:800; text-transform:uppercase; color:var(--text-sec); margin-bottom:8px;">
+                    Sections Existantes ({{ org_sections|length }})
+                </div>
+                <div style="display:flex; flex-direction:column; gap:6px; max-height:220px; overflow-y:auto;">
+                    {% for sec in org_sections %}
+                    <div style="display:flex; align-items:center; justify-content:space-between; padding:8px 12px; border:1px solid var(--border); border-radius:8px; background:#fff;">
+                        <div style="display:flex; align-items:center; gap:8px;">
+                            <span style="width:28px; height:28px; border-radius:7px; display:inline-flex; align-items:center; justify-content:center; background:{{ sec.color or '#4338CA' }}18; color:{{ sec.color or '#4338CA' }};">
+                                <i class="{{ sec.icon }}"></i>
+                            </span>
+                            <div>
+                                <div style="font-size:12.5px; font-weight:700; color:var(--text);">{{ sec.rank }}. {{ sec.label }}</div>
+                                <div style="font-size:10.5px; color:var(--text-dim);">{{ sec.member_count }} membre(s){% if sec.is_system %} · Section standard{% else %} · Section personnalisée{% endif %}</div>
+                            </div>
+                        </div>
+                        <div>
+                            {% if not sec.is_system and sec.member_count == 0 %}
+                            <button type="button" class="btn btn-danger btn-xs" onclick="deleteOrgSection({{ sec.id }}, '{{ sec.label|replace("'", "\\'") }}')">
+                                <i class="fa-solid fa-trash-can"></i>
+                            </button>
+                            {% endif %}
+                        </div>
+                    </div>
+                    {% endfor %}
+                </div>
+            </div>
+        </div>
+        <div class="modal-footer">
+            <button type="button" class="btn btn-secondary" onclick="closeModal('modal-sections')">Fermer</button>
+        </div>
     </div>
 </div>
 {% endif %}
@@ -1822,6 +2084,59 @@ function openAssignModal() {
     openModal('modal-assign');
 }
 
+function openAssignModalFor(sectionCode, shiftVal, parentId, teamName) {
+    const lvlEl = document.getElementById('assign-level');
+    const shiftEl = document.getElementById('assign-shift');
+    const parentEl = document.getElementById('assign-parent');
+    const teamEl = document.getElementById('assign-team');
+    if (lvlEl && sectionCode) lvlEl.value = sectionCode;
+    if (shiftEl && shiftVal) shiftEl.value = shiftVal;
+    if (parentEl && parentId !== undefined) parentEl.value = parentId;
+    if (teamEl && teamName) teamEl.value = teamName;
+    onAssignLevelPick();
+    openModal('modal-assign');
+}
+
+function openSectionModal() {
+    openModal('modal-sections');
+}
+
+async function submitAddSection(e) {
+    e.preventDefault();
+    const form = document.getElementById('form-add-section');
+    const data = Object.fromEntries(new FormData(form).entries());
+    try {
+        const res = await fetch('/api/org/sections', {
+            method: 'POST',
+            headers: {'Content-Type': 'application/json'},
+            body: JSON.stringify(data)
+        });
+        const json = await res.json();
+        if (res.ok && json.success) {
+            window.location.reload();
+        } else {
+            alert(json.message || "Erreur lors de la création de la section.");
+        }
+    } catch (err) {
+        alert("Erreur réseau : " + err.message);
+    }
+}
+
+async function deleteOrgSection(secId, secLabel) {
+    if (!confirm(`Supprimer la section personnalisée '${secLabel}' ?`)) return;
+    try {
+        const res = await fetch(`/api/org/sections/${secId}/delete`, { method: 'POST' });
+        const json = await res.json();
+        if (res.ok && json.success) {
+            window.location.reload();
+        } else {
+            alert(json.message || "Impossible de supprimer cette section.");
+        }
+    } catch (err) {
+        alert("Erreur réseau : " + err.message);
+    }
+}
+
 function onAssignUserPick() {
     const sel = document.getElementById('assign-user-id');
     const opt = sel.options[sel.selectedIndex];
@@ -2000,7 +2315,7 @@ async function openEmpDetailsModal(assignmentId) {
     document.getElementById('d-title').textContent = emp.job_title;
     document.getElementById('d-mat').textContent = 'Matricule : ' + emp.matricule;
     document.getElementById('d-level').textContent = emp.level_label;
-    document.getElementById('d-shift').textContent = emp.shift === 'NOT_ASSIGNED' ? 'Direction' : 'Shift ' + emp.shift;
+    document.getElementById('d-shift').textContent = emp.shift === 'NOT_ASSIGNED' ? 'Sans Shift (Équipe / Direction)' : 'Shift ' + emp.shift;
     document.getElementById('d-hire').textContent = emp.seniority ? emp.seniority.formatted_hire_date : '—';
     document.getElementById('d-seniority').textContent = emp.seniority ? (emp.seniority.text_fr || emp.seniority.text) : '—';
     document.getElementById('d-parent').textContent = emp.parent_name ? (emp.parent_name + ' (' + (emp.parent_job_title || '') + ')') : 'Aucun (Direction)';
