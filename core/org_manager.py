@@ -809,21 +809,47 @@ class OrgChartManager:
         for s_key, s_data in shifts_data.items():
             s_data["total"] = len(s_data["supervisors"]) + sum(len(s["technicians"]) for s in s_data["supervisors"]) + len(s_data["unassigned_techs"])
 
-        # Build dedicated non-shift Team Leader branches (parallel to the Shift A/B/C branch)
+        # Build dedicated parallel Team Leader branches (e.g. Team Leader Test -> Technicians, Team Leader Planner -> Planners)
+        custom_sec_by_kw = {s["label"].strip().lower(): s["code"] for s in sections_list if not s.get("is_system") and s.get("label")}
         non_shift_teams = []
         shift_team_leaders = []
         sup_in_non_shift_tl = set()
         shown_in_tl_team_ids = set()
+        owned_custom_codes = set()
+        maint_placeholders = {"", "coordination", "direction", "maintenance", "maintenance générale", "maintenance generale"}
+
         for tl in team_leaders:
             tl_shift = (tl.get("shift") or "NOT_ASSIGNED").upper()
+            tl_title_low = (tl.get("job_title") or "").strip().lower()
+            tl_team_low = (tl.get("team_name") or "").strip().lower()
             has_shift_sup = any((s.get("shift") or "NOT_ASSIGNED").upper() in ("A", "B", "C") for s in tl.get("supervisors", []))
             ns_sups = [s for s in tl.get("supervisors", []) if (s.get("shift") or "NOT_ASSIGNED").upper() == "NOT_ASSIGNED"]
-            if tl_shift == "NOT_ASSIGNED" and not has_shift_sup:
-                ns_direct = list(tl.get("direct_members", []))
-            else:
-                ns_direct = [m for m in tl.get("direct_members", []) if (m.get("shift") or "NOT_ASSIGNED").upper() == "NOT_ASSIGNED"]
+            ns_direct = list(tl.get("direct_members", [])) if not has_shift_sup else [
+                m for m in tl.get("direct_members", []) if (m.get("shift") or "NOT_ASSIGNED").upper() == "NOT_ASSIGNED"
+            ]
 
-            if tl_shift == "NOT_ASSIGNED" and not has_shift_sup:
+            matched_custom_code = None
+            for kw, scode in custom_sec_by_kw.items():
+                if kw and (kw in tl_title_low or kw in tl_team_low):
+                    matched_custom_code = scode
+                    break
+
+            is_general_maint = (
+                "maintenance" in tl_title_low
+                and "test" not in tl_title_low
+                and not matched_custom_code
+                and tl_team_low in maint_placeholders
+            )
+            is_dedicated_tl = (not has_shift_sup) and (
+                bool(ns_direct)
+                or bool(ns_sups)
+                or bool(matched_custom_code)
+                or ("test" in tl_title_low)
+                or (tl_team_low not in maint_placeholders)
+                or (tl_shift == "NOT_ASSIGNED" and not is_general_maint)
+            )
+
+            if is_dedicated_tl:
                 for s in ns_sups:
                     sup_in_non_shift_tl.add(s["id"])
                     shown_in_tl_team_ids.add(s["id"])
@@ -832,7 +858,11 @@ class OrgChartManager:
                 for m in ns_direct:
                     shown_in_tl_team_ids.add(m["id"])
 
-                # Group direct members by section (e.g. Planner -> Planners, Technician -> Techniciens)
+                default_member_code = matched_custom_code or "TECHNICIAN"
+                if matched_custom_code:
+                    owned_custom_codes.add(matched_custom_code)
+
+                # Group direct members by section (e.g. Planner -> Planners, Technician -> Technicians)
                 grouped_map: Dict[str, Dict[str, Any]] = {}
                 for m in ns_direct:
                     code = m.get("position_level") or "MEMBER"
@@ -848,11 +878,18 @@ class OrgChartManager:
                         }
                     grouped_map[code]["members"].append(m)
 
-                team_label = (tl.get("team_name") or "").strip() or (tl.get("group_name") or "").strip() or f"Équipe {tl['full_name']}"
+                fallback_team = (
+                    sections_map.get(matched_custom_code, {}).get("label")
+                    if matched_custom_code
+                    else ("Équipe Test" if "test" in tl_title_low else f"Équipe {tl['full_name']}")
+                )
+                team_label = (tl.get("team_name") or "").strip() or fallback_team
                 member_total = len(ns_direct) + sum(1 + len(s.get("technicians", [])) for s in ns_sups)
                 non_shift_teams.append({
                     "team_leader": tl,
                     "team_name": team_label,
+                    "default_member_code": default_member_code,
+                    "default_member_label": sections_map.get(default_member_code, {}).get("label", "Membre"),
                     "supervisors": ns_sups,
                     "direct_members": ns_direct,
                     "member_groups": list(grouped_map.values()),
@@ -864,13 +901,13 @@ class OrgChartManager:
         orphan_non_shift_sups = [s for s in shifts_data["NOT_ASSIGNED"]["supervisors"] if s["id"] not in sup_in_non_shift_tl]
         orphan_non_shift_techs = [t for t in shifts_data["NOT_ASSIGNED"]["unassigned_techs"] if t["id"] not in shown_in_tl_team_ids]
 
-        # Build standalone custom sections list (excluding members already displayed inside a Team Leader branch)
+        # Build standalone custom sections list (excluding members/sections already owned inside a Team Leader branch)
         custom_sections = []
         for sec in sections_list:
             if not sec.get("is_system"):
                 all_members = [e for e in all_employees if e.get("position_level") == sec["code"]]
                 standalone_members = [e for e in all_members if e["id"] not in shown_in_tl_team_ids]
-                if standalone_members or len(all_members) == 0:
+                if standalone_members or (len(all_members) == 0 and sec["code"] not in owned_custom_codes):
                     custom_sections.append({
                         "id": sec["id"],
                         "code": sec["code"],

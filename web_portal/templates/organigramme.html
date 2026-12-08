@@ -233,7 +233,9 @@
     flex-direction: column;
     align-items: center;
     gap: 32px;
-    min-width: 1100px;
+    min-width: max-content;
+    width: 100%;
+    margin: 0 auto;
     position: relative;
 }
 
@@ -627,13 +629,14 @@
     align-items: flex-start;
     justify-content: center;
     gap: 28px;
-    width: 100%;
+    width: max-content;
+    min-width: 100%;
     padding-top: 8px;
 }
 
 .org-shifts-branch {
-    flex: 1 1 0;
-    min-width: 820px;
+    flex: 0 0 auto;
+    width: 960px;
     display: flex;
     flex-direction: column;
     align-items: center;
@@ -653,7 +656,7 @@
 
 .org-pillars-grid {
     display: grid;
-    grid-template-columns: repeat(3, 1fr);
+    grid-template-columns: repeat(3, minmax(290px, 1fr));
     gap: 20px;
     width: 100%;
     align-items: start;
@@ -1384,8 +1387,8 @@
                             <div style="display:flex; align-items:center; gap:6px;">
                                 <span class="shift-pill-noshift">Sans Shift · {{ nst.total }} pers.</span>
                                 {% if is_admin_or_owner %}
-                                <button type="button" class="org-card-btn" onclick="openAssignModalFor('TECHNICIAN', 'NOT_ASSIGNED', '{{ nst.team_leader.id }}', '{{ nst.team_name|replace("'", "\\'") }}')" title="Ajouter un membre sous ce Team Leader">
-                                    <i class="fa-solid fa-user-plus"></i>
+                                <button type="button" class="org-card-btn" onclick="openAssignModalFor('{{ nst.default_member_code }}', 'NOT_ASSIGNED', '{{ nst.team_leader.id }}', '{{ nst.team_name|replace("'", "\\'") }}')" title="Ajouter {{ nst.default_member_label }} sous ce Team Leader">
+                                    <i class="fa-solid fa-user-plus"></i> + {{ nst.default_member_label }}
                                 </button>
                                 {% endif %}
                             </div>
@@ -2135,10 +2138,12 @@ function openAssignModalFor(sectionCode, shiftVal, parentId, teamName) {
     const shiftEl = document.getElementById('assign-shift');
     const parentEl = document.getElementById('assign-parent');
     const teamEl = document.getElementById('assign-team');
+    const titleEl = document.getElementById('assign-title');
     if (lvlEl && sectionCode) lvlEl.value = sectionCode;
     if (shiftEl && shiftVal) shiftEl.value = shiftVal;
     if (parentEl && parentId !== undefined) parentEl.value = parentId;
     if (teamEl && teamName) teamEl.value = teamName;
+    if (titleEl) titleEl.value = '';
     onAssignLevelPick();
     openModal('modal-assign');
 }
@@ -2202,7 +2207,8 @@ function onAssignUserPick() {
 }
 
 function onAssignLevelPick() {
-    const lvl = document.getElementById('assign-level').value;
+    const sel = document.getElementById('assign-level');
+    const lvl = sel.value;
     const titleInput = document.getElementById('assign-title');
     if (!titleInput.value) {
         if (lvl === 'SUPERVISOR') titleInput.value = 'Supervisor Maintenance';
@@ -2210,6 +2216,10 @@ function onAssignLevelPick() {
         else if (lvl === 'GROUP_LEADER') titleInput.value = 'Group Leader Maintenance';
         else if (lvl === 'MANAGER') titleInput.value = 'Manager Maintenance';
         else if (lvl === 'TECHNICIAN') titleInput.value = 'Technician Maintenance';
+        else if (sel && sel.selectedIndex >= 0) {
+            const rawLbl = sel.options[sel.selectedIndex].textContent || '';
+            titleInput.value = rawLbl.replace(/^\d+\.\s*/, '').trim();
+        }
     }
 }
 
