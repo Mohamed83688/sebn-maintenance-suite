@@ -238,7 +238,7 @@
 
 {% block content %}
 <!-- WELCOME BANNER — inline styles guarantee rendering regardless of CSS order -->
-<div class="animate-fade" style="
+<div class="animate-fade mb-hero-surface" style="
     background: linear-gradient(135deg, #2E008B 0%, #3D00B3 55%, #18004A 100%);
     border-radius: 16px;
     padding: 28px 32px;
@@ -280,7 +280,7 @@
             Système Opérationnel
         </div>
         <div style="display:flex; gap:10px; flex-wrap:wrap;">
-            <a href="{{ url_for('intervention_form') }}" style="display:inline-flex; align-items:center; gap:7px; padding:8px 18px; border-radius:9px; background:#FFFFFF; color:#2E008B; font-weight:700; font-size:13px; text-decoration:none; box-shadow:0 2px 10px rgba(0,0,0,0.15); font-family:var(--font-display); white-space:nowrap;">
+            <a href="{{ url_for('intervention_form') }}" class="mb-hero-btn-light" style="display:inline-flex; align-items:center; gap:7px; padding:8px 18px; border-radius:9px; background:#FFFFFF; color:#2E008B; font-weight:700; font-size:13px; text-decoration:none; box-shadow:0 2px 10px rgba(0,0,0,0.15); font-family:var(--font-display); white-space:nowrap;">
                 <i class="fa-solid fa-plus"></i> Nouvelle Déclaration
             </a>
             <a href="{{ url_for('pma_dashboard') }}" style="display:inline-flex; align-items:center; gap:7px; padding:8px 18px; border-radius:9px; background:rgba(255,255,255,0.15); color:#FFFFFF; font-weight:700; font-size:13px; text-decoration:none; border:1px solid rgba(255,255,255,0.30); font-family:var(--font-display); white-space:nowrap;">

@@ -10,6 +10,15 @@
     {% endif %}
     <title>{% block title %}SEBN-TN Maintenance Management System{% endblock %}</title>
     <meta name="description" content="SEBN-TN — Système Intégré de Maintenance Industrielle et Automobile">
+    <script>
+    (function() {
+        try {
+            if (localStorage.getItem('sebn_theme') === 'mercedes') {
+                document.documentElement.classList.add('theme-mercedes');
+            }
+        } catch (e) {}
+    })();
+    </script>
 
     <!-- Offline Typography (Inter, Montserrat, JetBrains Mono bundled locally) -->
     <link rel="stylesheet" href="{{ url_for('static', filename='vendor/fonts/fonts.css') }}?v=1">
@@ -610,6 +619,24 @@
             overflow: hidden;
             flex-shrink: 0;
             user-select: none;
+            cursor: pointer;
+            transition: transform 0.18s ease, box-shadow 0.2s ease, border-color 0.2s ease;
+        }
+        .mb-partner-pill:hover {
+            transform: translateY(-1px);
+            border-color: rgba(0, 210, 190, 0.72);
+            box-shadow: 0 4px 14px rgba(15, 23, 42, 0.25), 0 0 0 2px rgba(0, 210, 190, 0.22);
+        }
+        .mb-partner-pill:active { transform: translateY(0); }
+        .mb-theme-dot {
+            width: 7px; height: 7px; border-radius: 50%;
+            background: rgba(148, 163, 184, 0.65);
+            flex-shrink: 0;
+            transition: background 0.2s ease, box-shadow 0.2s ease;
+        }
+        html.theme-mercedes .mb-theme-dot {
+            background: #00D2BE;
+            box-shadow: 0 0 8px #00D2BE;
         }
         .mb-partner-pill::after {
             content: '';
@@ -641,6 +668,12 @@
             position: relative;
             overflow: hidden;
             box-shadow: 0 2px 8px rgba(15, 23, 42, 0.12);
+            cursor: pointer;
+            transition: transform 0.18s ease, border-color 0.2s ease, box-shadow 0.2s ease;
+        }
+        .mb-sidebar-strip:hover {
+            border-color: rgba(0, 210, 190, 0.75);
+            box-shadow: 0 4px 14px rgba(0, 210, 190, 0.18);
         }
         .mb-sidebar-strip::after {
             content: '';
@@ -1121,6 +1154,228 @@
             .page-content { padding: 12px 10px; }
             .btn-primary, .btn-secondary { font-size: 12px; padding: 6px 12px; }
         }
+
+        /* ══════════════════════════════════════════════════════════════════
+           MERCEDES-BENZ EDITION THEME (Obsidian Carbon + Chrome + EQ Teal)
+        ══════════════════════════════════════════════════════════════════ */
+        html.theme-mercedes {
+            --primary:         #0F172A;
+            --primary-h:       #1E293B;
+            --primary-dark:    #070B12;
+            --primary-light:   #E6F7F6;
+            --primary-border:  #8CE8DF;
+            --primary-glow:    rgba(0, 161, 155, 0.28);
+            --sebn-cyan:       #00D2BE;
+            --bg-page:         #EAEFF5;
+            --border:          #DCE3EC;
+            --border-h:        #B8C4D4;
+            --shadow-sm:       0 2px 10px rgba(15, 23, 42, 0.08), 0 1px 3px rgba(0,0,0,0.04);
+            --shadow:          0 6px 22px rgba(15, 23, 42, 0.11), 0 2px 6px rgba(0,0,0,0.05);
+            --shadow-lg:       0 14px 36px rgba(15, 23, 42, 0.14), 0 4px 10px rgba(0,0,0,0.06);
+        }
+        html.theme-mercedes body {
+            background: var(--bg-page);
+            background-image:
+                radial-gradient(circle at 15% 12%, rgba(0, 210, 190, 0.09) 0%, transparent 45%),
+                radial-gradient(circle at 85% 88%, rgba(15, 23, 42, 0.08) 0%, transparent 52%);
+        }
+        html.theme-mercedes #page-loader {
+            background: linear-gradient(90deg, #94A3B8, #00D2BE, #0F172A);
+        }
+        /* Obsidian Carbon Sidebar */
+        html.theme-mercedes .sidebar {
+            background: linear-gradient(180deg, #080C12 0%, #101722 55%, #090D14 100%);
+            border-right: 1px solid rgba(203, 213, 225, 0.16);
+            box-shadow: 6px 0 30px rgba(0, 0, 0, 0.34);
+        }
+        html.theme-mercedes .sidebar-header {
+            background: rgba(15, 23, 42, 0.62);
+            border-bottom: 1px solid rgba(203, 213, 225, 0.14);
+        }
+        html.theme-mercedes .sidebar-header::after {
+            background: linear-gradient(90deg, rgba(0, 210, 190, 0.55), transparent);
+        }
+        html.theme-mercedes .sebn-logo-icon {
+            background: linear-gradient(135deg, #F8FAFC 0%, #94A3B8 55%, #E2E8F0 100%);
+            color: #0B111A;
+            border: 1px solid rgba(255,255,255,0.65);
+            box-shadow: 0 4px 16px rgba(0, 210, 190, 0.24);
+        }
+        html.theme-mercedes .sebn-brand-title {
+            color: #F8FAFC;
+            text-shadow: 0 1px 6px rgba(255,255,255,0.18);
+        }
+        html.theme-mercedes .sebn-brand-subtitle { color: #00D2BE; }
+        html.theme-mercedes .sidebar-toggle {
+            background: rgba(255,255,255,0.07);
+            border-color: rgba(203,213,225,0.2);
+            color: #E2E8F0;
+        }
+        html.theme-mercedes .sidebar-toggle:hover {
+            background: rgba(0, 210, 190, 0.18);
+            border-color: #00D2BE;
+            color: #00D2BE;
+        }
+        html.theme-mercedes .sidebar-nav::-webkit-scrollbar-thumb {
+            background: rgba(203, 213, 225, 0.24);
+        }
+        html.theme-mercedes .nav-section-title { color: #64748B !important; }
+        html.theme-mercedes .nav-section-title i { color: #00D2BE !important; }
+        html.theme-mercedes .nav-section-title::before {
+            background: linear-gradient(90deg, #00D2BE, transparent);
+        }
+        html.theme-mercedes .nav-item { color: #CBD5E1; }
+        html.theme-mercedes .nav-item .nav-icon { color: #94A3B8; }
+        html.theme-mercedes .nav-item .nav-icon[style] { color: #00D2BE !important; }
+        html.theme-mercedes .nav-item:hover {
+            color: #FFFFFF;
+            background: rgba(255, 255, 255, 0.06);
+        }
+        html.theme-mercedes .nav-item:hover .nav-icon {
+            color: #00D2BE;
+            background: rgba(0, 210, 190, 0.14);
+        }
+        html.theme-mercedes .nav-item.active {
+            color: #FFFFFF;
+            background: linear-gradient(135deg, rgba(0, 210, 190, 0.16) 0%, rgba(226, 232, 240, 0.08) 100%);
+            box-shadow: inset 0 0 0 1px rgba(0, 210, 190, 0.28), 0 4px 14px rgba(0, 0, 0, 0.22);
+        }
+        html.theme-mercedes .nav-item.active .nav-icon {
+            color: #00D2BE !important;
+            background: rgba(0, 210, 190, 0.22);
+            box-shadow: 0 0 10px rgba(0, 210, 190, 0.28);
+        }
+        html.theme-mercedes .nav-item.active::before {
+            background: linear-gradient(180deg, #00D2BE, #E2E8F0);
+        }
+        html.theme-mercedes .sidebar-footer {
+            background: rgba(7, 10, 15, 0.92);
+            border-top: 1px solid rgba(203, 213, 225, 0.14);
+        }
+        html.theme-mercedes .mb-sidebar-strip {
+            background: linear-gradient(135deg, #111827 0%, #0F2E32 100%);
+            border-color: rgba(0, 210, 190, 0.58);
+            box-shadow: 0 3px 14px rgba(0, 210, 190, 0.2);
+        }
+        html.theme-mercedes .user-card {
+            background: rgba(255, 255, 255, 0.05);
+            border-color: rgba(203, 213, 225, 0.16);
+        }
+        html.theme-mercedes .user-card:hover {
+            background: rgba(0, 210, 190, 0.10);
+            border-color: rgba(0, 210, 190, 0.45);
+        }
+        html.theme-mercedes .user-avatar {
+            background: linear-gradient(135deg, #E2E8F0 0%, #94A3B8 100%) !important;
+            color: #0F172A !important;
+            border-color: rgba(255,255,255,0.6) !important;
+        }
+        html.theme-mercedes .user-name { color: #F8FAFC; }
+        html.theme-mercedes .user-role { color: #00D2BE; }
+        html.theme-mercedes .logout-link { color: #94A3B8; }
+        html.theme-mercedes .logout-link:hover { color: #FCA5A5; background: rgba(239, 68, 68, 0.16); }
+
+        /* Metallic Dark Topbar */
+        html.theme-mercedes .topnav {
+            background: linear-gradient(135deg, rgba(10, 14, 21, 0.97) 0%, rgba(20, 28, 40, 0.97) 100%);
+            border-bottom: 1px solid rgba(203, 213, 225, 0.18);
+            box-shadow: 0 4px 20px rgba(0, 0, 0, 0.18);
+        }
+        html.theme-mercedes .topnav::after {
+            background: linear-gradient(90deg, transparent 0%, #94A3B8 22%, #00D2BE 50%, #F8FAFC 76%, transparent 100%);
+        }
+        html.theme-mercedes .page-breadcrumb h2 { color: #F8FAFC; }
+        html.theme-mercedes .page-breadcrumb p { color: #94A3B8; }
+        html.theme-mercedes .menu-toggle-btn,
+        html.theme-mercedes .date-chip,
+        html.theme-mercedes .notif-bell-btn {
+            background: rgba(255, 255, 255, 0.07);
+            border-color: rgba(203, 213, 225, 0.22);
+            color: #E2E8F0;
+        }
+        html.theme-mercedes .date-chip i { color: #00D2BE; }
+        html.theme-mercedes .menu-toggle-btn:hover,
+        html.theme-mercedes .notif-bell-btn:hover {
+            background: rgba(0, 210, 190, 0.16);
+            border-color: #00D2BE;
+            color: #00D2BE;
+        }
+        html.theme-mercedes .plant-badge {
+            background: rgba(0, 210, 190, 0.14);
+            border-color: rgba(0, 210, 190, 0.36);
+            color: #5EEAD4;
+        }
+        html.theme-mercedes .mb-partner-pill {
+            background: linear-gradient(135deg, #0B121D 0%, #14353A 62%, #1E293B 100%);
+            border-color: #00D2BE;
+            box-shadow: 0 0 0 2px rgba(0, 210, 190, 0.28), 0 4px 16px rgba(0, 210, 190, 0.26);
+        }
+        html.theme-mercedes .topbar-logout-btn {
+            background: rgba(239, 68, 68, 0.16);
+            border-color: rgba(248, 113, 113, 0.42);
+            color: #FCA5A5;
+        }
+        html.theme-mercedes .topbar-logout-btn:hover {
+            background: rgba(239, 68, 68, 0.28);
+            color: #FFFFFF;
+        }
+
+        /* Content Surfaces, Hero Banners & Buttons */
+        html.theme-mercedes .glass-card {
+            border-top: 2px solid rgba(15, 23, 42, 0.14);
+        }
+        html.theme-mercedes .glass-card:hover {
+            border-color: #94A3B8;
+        }
+        html.theme-mercedes .card-title i { color: #008B84; }
+        html.theme-mercedes .btn-primary {
+            background: linear-gradient(135deg, #0F172A 0%, #1E293B 100%);
+            border-color: #334155;
+            color: #FFFFFF;
+            box-shadow: 0 3px 12px rgba(15, 23, 42, 0.22);
+        }
+        html.theme-mercedes .btn-primary:hover {
+            background: linear-gradient(135deg, #007A74 0%, #0F172A 100%);
+            border-color: #00A19B;
+            box-shadow: 0 6px 18px rgba(0, 161, 155, 0.30);
+        }
+        html.theme-mercedes .data-table thead th {
+            background: linear-gradient(180deg, #F1F5F9 0%, #E5EBF3 100%);
+            color: #0F172A;
+        }
+        html.theme-mercedes .data-table tbody tr:hover { background: #F0FDFB; }
+        html.theme-mercedes .td-mono { color: #0F766E; }
+        html.theme-mercedes .form-control:focus {
+            border-color: #00A19B;
+            box-shadow: 0 0 0 4px rgba(0, 210, 190, 0.15);
+        }
+        html.theme-mercedes .mb-hero-surface {
+            background: linear-gradient(135deg, #070B12 0%, #131C2A 58%, #0A2E30 100%) !important;
+            border: 1px solid rgba(0, 210, 190, 0.35) !important;
+            box-shadow: 0 12px 34px rgba(7, 11, 18, 0.32) !important;
+        }
+        html.theme-mercedes .mb-hero-btn-light {
+            color: #0F172A !important;
+        }
+        #mb-theme-toast {
+            position: fixed;
+            bottom: 22px;
+            right: 22px;
+            z-index: 2200;
+            display: none;
+            align-items: center;
+            gap: 10px;
+            padding: 10px 16px;
+            border-radius: 999px;
+            background: linear-gradient(135deg, #0B111A 0%, #1E293B 100%);
+            border: 1px solid rgba(0, 210, 190, 0.6);
+            color: #F8FAFC;
+            font-family: var(--font-display);
+            font-size: 12px;
+            font-weight: 700;
+            box-shadow: 0 10px 28px rgba(0, 0, 0, 0.32);
+            pointer-events: none;
+        }
     </style>
     {% block extra_css %}{% endblock %}
 </head>
@@ -1325,12 +1580,13 @@
         </nav>
 
         <div class="sidebar-footer">
-            <div class="mb-sidebar-strip" title="Client Usine SEBN-TN : Mercedes-Benz">
+            <div class="mb-sidebar-strip" onclick="toggleMercedesTheme()" role="button" tabindex="0" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();toggleMercedesTheme();}" title="Cliquer pour activer / désactiver le thème Mercedes-Benz">
                 <img src="{{ url_for('static', filename='vendor/brand/mercedes-star.gif') }}?v=1" alt="Mercedes-Benz" class="mb-partner-star" style="width:24px; height:24px;">
-                <div class="mb-sidebar-text" style="min-width:0; line-height:1.15;">
-                    <div style="font-size:9px; font-weight:700; letter-spacing:0.8px; color:#94A3B8; text-transform:uppercase;">Client Constructeur</div>
+                <div class="mb-sidebar-text" style="min-width:0; line-height:1.15; flex:1;">
+                    <div style="font-size:9px; font-weight:700; letter-spacing:0.8px; color:#94A3B8; text-transform:uppercase;">Thème Constructeur</div>
                     <div style="font-family:var(--font-display); font-size:11px; font-weight:800; letter-spacing:0.5px; color:#F8FAFC; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">MERCEDES-BENZ</div>
                 </div>
+                <span class="mb-theme-dot"></span>
             </div>
             <div class="user-card">
                 <div class="user-avatar" style="{% if session.get('role') == 'OWNER' %}background:#F5F3FF; color:#7C3AED; border:1px solid #DDD6FE; font-weight:800;{% endif %}">
@@ -1372,10 +1628,11 @@
                 </div>
             </div>
             <div class="topnav-right">
-                <div class="mb-partner-pill" title="Client Partenaire : Mercedes-Benz AG">
+                <button type="button" class="mb-partner-pill" id="mb-theme-toggle-btn" onclick="toggleMercedesTheme()" title="Cliquer pour activer / désactiver le thème Mercedes-Benz">
                     <img src="{{ url_for('static', filename='vendor/brand/mercedes-star.gif') }}?v=1" alt="Mercedes-Benz" class="mb-partner-star">
                     <span>Mercedes-Benz</span>
-                </div>
+                    <span class="mb-theme-dot" aria-hidden="true"></span>
+                </button>
                 <div class="plant-badge">
                     <i class="fa-solid fa-location-dot"></i> SEBN-TN
                 </div>
@@ -1834,7 +2091,28 @@ document.addEventListener('DOMContentLoaded', function() {
 });
 {% endif %}
 </script>
+<div id="mb-theme-toast" role="status" aria-live="polite">
+    <img src="{{ url_for('static', filename='vendor/brand/mercedes-star.gif') }}?v=1" alt="" style="width:20px; height:20px; object-fit:contain;">
+    <span id="mb-theme-toast-msg">Thème Mercedes-Benz activé</span>
+</div>
 <script>
+window.toggleMercedesTheme = function(forceMode) {
+    var root = document.documentElement;
+    var enable = typeof forceMode === 'boolean' ? forceMode : !root.classList.contains('theme-mercedes');
+    root.classList.toggle('theme-mercedes', enable);
+    try { localStorage.setItem('sebn_theme', enable ? 'mercedes' : 'default'); } catch (e) {}
+    var toast = document.getElementById('mb-theme-toast');
+    var msg = document.getElementById('mb-theme-toast-msg');
+    if (toast && msg) {
+        msg.textContent = enable ? 'Thème Mercedes-Benz Edition activé' : 'Thème standard SEBN-TN restauré';
+        toast.style.display = 'inline-flex';
+        clearTimeout(window.__mbToastTimer);
+        window.__mbToastTimer = setTimeout(function() { toast.style.display = 'none'; }, 2400);
+    }
+    try {
+        window.dispatchEvent(new CustomEvent('sebn:themechange', { detail: { theme: enable ? 'mercedes' : 'default' } }));
+    } catch (e) {}
+};
 document.addEventListener('DOMContentLoaded', function() {
     document.querySelectorAll('.kpi-card').forEach(function(card) {
         for (var i = 0; i < card.children.length; i++) {

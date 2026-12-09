@@ -1,5 +1,6 @@
 <!DOCTYPE html>
 <html lang="fr">
+
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
@@ -9,15 +10,21 @@
     <script>window.__SEBN_EMOJI_BASE = "{{ url_for('static', filename='vendor/emoji/svg/') }}";</script>
     <script src="{{ url_for('static', filename='vendor/emoji/twemoji-local.js') }}?v=14" defer></script>
     <style>
-        *, *::before, *::after { margin:0; padding:0; box-sizing:border-box; }
-        
+        *,
+        *::before,
+        *::after {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+
         :root {
-            --primary:       #2E008B;
-            --primary-h:     #23006E;
+            --primary: #2E008B;
+            --primary-h: #23006E;
             --primary-light: #F3F0FF;
-            --primary-border:#DDD6FE;
-            --font-display:  'Montserrat', sans-serif;
-            --font-body:     'Inter', sans-serif;
+            --primary-border: #DDD6FE;
+            --font-display: 'Montserrat', sans-serif;
+            --font-body: 'Inter', sans-serif;
         }
 
         body {
@@ -41,9 +48,17 @@
             box-shadow: 0 12px 30px -5px rgba(46, 0, 139, 0.08), 0 4px 6px -2px rgba(0, 0, 0, 0.02);
             animation: fadeIn 0.4s ease;
         }
+
         @keyframes fadeIn {
-            from { opacity: 0; transform: translateY(10px); }
-            to { opacity: 1; transform: translateY(0); }
+            from {
+                opacity: 0;
+                transform: translateY(10px);
+            }
+
+            to {
+                opacity: 1;
+                transform: translateY(0);
+            }
         }
 
         .success-badge {
@@ -68,6 +83,7 @@
             gap: 14px;
             margin-bottom: 24px;
         }
+
         .brand-icon {
             width: 46px;
             height: 46px;
@@ -80,6 +96,7 @@
             font-size: 20px;
             box-shadow: 0 4px 12px rgba(46, 0, 139, 0.25);
         }
+
         .brand-title {
             font-family: var(--font-display);
             font-size: 22px;
@@ -87,6 +104,7 @@
             color: var(--primary);
             letter-spacing: -0.5px;
         }
+
         .brand-subtitle {
             font-size: 13px;
             color: #64748B;
@@ -108,6 +126,7 @@
         .form-group {
             margin-bottom: 20px;
         }
+
         .field-label {
             display: block;
             font-family: var(--font-display);
@@ -118,17 +137,20 @@
             color: #334155;
             margin-bottom: 8px;
         }
+
         .field-wrap {
             position: relative;
             display: flex;
             align-items: center;
         }
+
         .field-icon {
             position: absolute;
             left: 14px;
             color: #94A3B8;
             font-size: 15px;
         }
+
         .field-input {
             width: 100%;
             padding: 12px 14px 12px 42px;
@@ -141,10 +163,12 @@
             transition: all 0.2s;
             outline: none;
         }
+
         .field-input:focus {
             border-color: var(--primary);
             box-shadow: 0 0 0 3px rgba(46, 0, 139, 0.14);
         }
+
         .eye-toggle {
             position: absolute;
             right: 12px;
@@ -155,7 +179,10 @@
             padding: 4px;
             font-size: 14px;
         }
-        .eye-toggle:hover { color: var(--primary); }
+
+        .eye-toggle:hover {
+            color: var(--primary);
+        }
 
         .btn-reset {
             width: 100%;
@@ -175,10 +202,12 @@
             box-shadow: 0 4px 12px rgba(46, 0, 139, 0.25);
             transition: background 0.2s, transform 0.1s;
         }
+
         .btn-reset:hover {
             background: var(--primary-h);
             box-shadow: 0 6px 16px rgba(46, 0, 139, 0.35);
         }
+
         .btn-reset:active {
             transform: scale(0.99);
         }
@@ -197,88 +226,93 @@
         }
     </style>
 </head>
+
 <body>
 
-<div class="recovery-card">
-    <div class="success-badge">
-        <i class="fa-solid fa-circle-check"></i> Authentification Propriétaire réussie
-    </div>
-
-    <div class="brand-header">
-        <div class="brand-icon">
-            <i class="fa-solid fa-key"></i>
+    <div class="recovery-card">
+        <div class="success-badge">
+            <i class="fa-solid fa-circle-check"></i> Authentification Propriétaire réussie
         </div>
-        <div>
-            <h1 class="brand-title">Nouveau Mot de Passe</h1>
-            <div class="brand-subtitle">Réinitialisation du compte <strong>admin</strong></div>
+
+        <div class="brand-header">
+            <div class="brand-icon">
+                <i class="fa-solid fa-key"></i>
+            </div>
+            <div>
+                <h1 class="brand-title">Nouveau Mot de Passe</h1>
+                <div class="brand-subtitle">Réinitialisation du compte <strong>admin</strong></div>
+            </div>
         </div>
-    </div>
 
-    <div class="warning-notice">
-        <i class="fa-solid fa-triangle-exclamation"></i>
-        La modification du mot de passe Administrateur révoquera immédiatement <strong>toutes les sessions actives</strong> sur l'ensemble des postes de travail.
-    </div>
+        <div class="warning-notice">
+            <i class="fa-solid fa-triangle-exclamation"></i>
+            La modification du mot de passe Administrateur révoquera immédiatement <strong>toutes les sessions
+                actives</strong> sur l'ensemble des postes de travail.
+        </div>
 
-    {% with messages = get_flashed_messages(with_categories=true) %}
+        {% with messages = get_flashed_messages(with_categories=true) %}
         {% if messages %}
-            {% for cat, msg in messages %}
-            <div class="error-banner">
-                <i class="fa-solid fa-circle-exclamation"></i> {{ msg }}
-            </div>
-            {% endfor %}
+        {% for cat, msg in messages %}
+        <div class="error-banner">
+            <i class="fa-solid fa-circle-exclamation"></i> {{ msg }}
+        </div>
+        {% endfor %}
         {% endif %}
-    {% endwith %}
+        {% endwith %}
 
-    <form method="POST" action="{{ url_for('recovery_reset') }}" autocomplete="off" id="reset-form">
-        <input type="hidden" name="token" value="{{ token }}">
+        <form method="POST" action="{{ url_for('recovery_reset') }}" autocomplete="off" id="reset-form">
+            <input type="hidden" name="token" value="{{ token }}">
 
-        <div class="form-group">
-            <label class="field-label">Nouveau mot de passe Administrateur</label>
-            <div class="field-wrap">
-                <i class="fa-solid fa-lock field-icon"></i>
-                <input type="password" name="new_password" id="new-pw" class="field-input" placeholder="••••••••••••" required autofocus autocomplete="new-password">
-                <button type="button" class="eye-toggle" onclick="togglePw('new-pw', 'eye-1')">
-                    <i class="fa-regular fa-eye" id="eye-1"></i>
-                </button>
+            <div class="form-group">
+                <label class="field-label">Nouveau mot de passe Administrateur</label>
+                <div class="field-wrap">
+                    <i class="fa-solid fa-lock field-icon"></i>
+                    <input type="password" name="new_password" id="new-pw" class="field-input"
+                        placeholder="••••••••••••" required autofocus autocomplete="new-password">
+                    <button type="button" class="eye-toggle" onclick="togglePw('new-pw', 'eye-1')">
+                        <i class="fa-regular fa-eye" id="eye-1"></i>
+                    </button>
+                </div>
             </div>
-        </div>
 
-        <div class="form-group">
-            <label class="field-label">Confirmer le mot de passe</label>
-            <div class="field-wrap">
-                <i class="fa-solid fa-shield-halved field-icon"></i>
-                <input type="password" name="confirm_password" id="conf-pw" class="field-input" placeholder="••••••••••••" required autocomplete="new-password">
-                <button type="button" class="eye-toggle" onclick="togglePw('conf-pw', 'eye-2')">
-                    <i class="fa-regular fa-eye" id="eye-2"></i>
-                </button>
+            <div class="form-group">
+                <label class="field-label">Confirmer le mot de passe</label>
+                <div class="field-wrap">
+                    <i class="fa-solid fa-shield-halved field-icon"></i>
+                    <input type="password" name="confirm_password" id="conf-pw" class="field-input"
+                        placeholder="••••••••••••" required autocomplete="new-password">
+                    <button type="button" class="eye-toggle" onclick="togglePw('conf-pw', 'eye-2')">
+                        <i class="fa-regular fa-eye" id="eye-2"></i>
+                    </button>
+                </div>
             </div>
-        </div>
 
-        <button type="submit" class="btn-reset" id="reset-btn">
-            <i class="fa-solid fa-check"></i> Valider la réinitialisation
-        </button>
-    </form>
-</div>
+            <button type="submit" class="btn-reset" id="reset-btn">
+                <i class="fa-solid fa-check"></i> Valider la réinitialisation
+            </button>
+        </form>
+    </div>
 
-<script>
-    function togglePw(fieldId, iconId) {
-        const field = document.getElementById(fieldId);
-        const icon = document.getElementById(iconId);
-        if (field.type === 'password') {
-            field.type = 'text';
-            icon.className = 'fa-regular fa-eye-slash';
-        } else {
-            field.type = 'password';
-            icon.className = 'fa-regular fa-eye';
+    <script>
+        function togglePw(fieldId, iconId) {
+            const field = document.getElementById(fieldId);
+            const icon = document.getElementById(iconId);
+            if (field.type === 'password') {
+                field.type = 'text';
+                icon.className = 'fa-regular fa-eye-slash';
+            } else {
+                field.type = 'password';
+                icon.className = 'fa-regular fa-eye';
+            }
         }
-    }
 
-    document.getElementById('reset-form').addEventListener('submit', function() {
-        const btn = document.getElementById('reset-btn');
-        btn.innerHTML = '<i class="fa-solid fa-spinner fa-spin"></i> Réinitialisation...';
-        btn.disabled = true;
-    });
-</script>
+        document.getElementById('reset-form').addEventListener('submit', function () {
+            const btn = document.getElementById('reset-btn');
+            btn.innerHTML = '<i class="fa-solid fa-spinner fa-spin"></i> Réinitialisation...';
+            btn.disabled = true;
+        });
+    </script>
 
 </body>
+
 </html>
