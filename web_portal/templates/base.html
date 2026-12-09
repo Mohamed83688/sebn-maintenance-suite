@@ -726,9 +726,9 @@
 
         /* KPI GRIDS */
         .kpi-grid { display: grid; gap: 18px; }
-        .kpi-grid-2 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-        .kpi-grid-3 { grid-template-columns: repeat(3, minmax(0, 1fr)); }
-        .kpi-grid-4 { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+        .kpi-grid-2 { display: grid; gap: 18px; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+        .kpi-grid-3 { display: grid; gap: 18px; grid-template-columns: repeat(3, minmax(0, 1fr)); }
+        .kpi-grid-4 { display: grid; gap: 18px; grid-template-columns: repeat(4, minmax(0, 1fr)); }
 
         /* UTILITY CLASSES */
         .flex { display: flex; }
@@ -803,6 +803,30 @@
         .kpi-footer {
             display: flex; align-items: center; gap: 6px;
             padding-top: 10px; border-top: 1px solid var(--border);
+        }
+        /* Compact horizontal KPI cards using .kpi-icon + .kpi-data */
+        .kpi-card:has(> .kpi-icon) {
+            flex-direction: row; align-items: center; gap: 16px;
+            min-height: 0; padding: 18px 20px;
+        }
+        .kpi-card .kpi-icon {
+            width: 48px; height: 48px; border-radius: 12px;
+            display: flex; align-items: center; justify-content: center;
+            font-size: 19px; flex-shrink: 0;
+            box-shadow: 0 2px 8px rgba(0,0,0,0.06);
+        }
+        .kpi-card .kpi-data { min-width: 0; flex: 1; }
+        .kpi-card .kpi-value {
+            font-family: var(--font-display);
+            font-size: clamp(1.4rem, 2vw, 1.85rem);
+            font-weight: 900; color: var(--text);
+            letter-spacing: -0.5px; line-height: 1.1;
+        }
+        .kpi-card .kpi-label {
+            font-family: var(--font-display); font-size: 11px;
+            font-weight: 700; color: var(--text-sec);
+            text-transform: uppercase; letter-spacing: 0.6px;
+            margin-top: 4px; line-height: 1.35;
         }
 
         /* ═══ ANIMATIONS ═══ */

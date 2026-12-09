@@ -127,34 +127,49 @@
 <div class="animate-up">
 
     <!-- KPIs -->
-    <div class="kpi-grid-3" style="margin-bottom: 24px;">
-        <div class="card kpi-card">
-            <div class="kpi-icon" style="background:#FEE2E2; color:#B91C1C;">
-                <i class="fa-solid fa-user-xmark"></i>
+    <div class="kpi-grid kpi-grid-3 stagger" style="margin-bottom: 24px;">
+        <div class="glass-card kpi-card accent-danger">
+            <div class="kpi-top">
+                <div>
+                    <div class="kpi-number">{{ total_resigned }}</div>
+                    <div class="kpi-name">Techniciens Démissionnés</div>
+                </div>
+                <div class="kpi-icon-bg" style="background:#FEE2E2; color:#B91C1C;">
+                    <i class="fa-solid fa-user-xmark"></i>
+                </div>
             </div>
-            <div class="kpi-data">
-                <div class="kpi-value">{{ total_resigned }}</div>
-                <div class="kpi-label">Techniciens Démissionnés</div>
-            </div>
-        </div>
-
-        <div class="card kpi-card">
-            <div class="kpi-icon" style="background:#F3E8FF; color:#7C3AED;">
-                <i class="fa-solid fa-hourglass-half"></i>
-            </div>
-            <div class="kpi-data">
-                <div class="kpi-value">{{ avg_seniority_years }} <span style="font-size:14px; font-weight:600; color:var(--text-sec);">ans</span></div>
-                <div class="kpi-label">Ancienneté Moyenne (Affichés)</div>
+            <div class="kpi-footer">
+                <span class="badge badge-danger"><i class="fa-solid fa-box-archive"></i> Archivés</span>
             </div>
         </div>
 
-        <div class="card kpi-card">
-            <div class="kpi-icon" style="background:#DBEAFE; color:#1D4ED8;">
-                <i class="fa-solid fa-map-location-dot"></i>
+        <div class="glass-card kpi-card" style="border-top:3px solid #7C3AED;">
+            <div class="kpi-top">
+                <div>
+                    <div class="kpi-number">{{ avg_seniority_years }} <span style="font-size:15px; font-weight:700; color:var(--text-sec);">ans</span></div>
+                    <div class="kpi-name">Ancienneté Moyenne (Affichés)</div>
+                </div>
+                <div class="kpi-icon-bg" style="background:#F3E8FF; color:#7C3AED;">
+                    <i class="fa-solid fa-hourglass-half"></i>
+                </div>
             </div>
-            <div class="kpi-data">
-                <div class="kpi-value">{{ impacted_zones }}</div>
-                <div class="kpi-label">Zones Concernées</div>
+            <div class="kpi-footer">
+                <span class="badge" style="background:#F3E8FF; color:#6D28D9; border:1px solid #DDD6FE;"><i class="fa-solid fa-calendar-check"></i> Jusqu'au départ</span>
+            </div>
+        </div>
+
+        <div class="glass-card kpi-card" style="border-top:3px solid #2563EB;">
+            <div class="kpi-top">
+                <div>
+                    <div class="kpi-number">{{ impacted_zones }}</div>
+                    <div class="kpi-name">Zones Concernées</div>
+                </div>
+                <div class="kpi-icon-bg" style="background:#DBEAFE; color:#1D4ED8;">
+                    <i class="fa-solid fa-map-location-dot"></i>
+                </div>
+            </div>
+            <div class="kpi-footer">
+                <span class="badge badge-primary"><i class="fa-solid fa-layer-group"></i> Secteurs</span>
             </div>
         </div>
     </div>
@@ -169,7 +184,7 @@
             </div>
 
             <form method="GET" action="{{ url_for('resigned_technicians') }}" style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
-                <select name="zone" id="zoneFilterSelect" class="form-control" style="font-size:12px; padding:6px 10px; min-width:170px;" onchange="this.form.submit()">
+                <select name="zone" id="zoneFilterSelect" class="form-control" style="width:auto; font-size:12px; padding:7px 12px; min-width:170px;" onchange="this.form.submit()">
                     <option value="">Toutes les zones</option>
                     {% for z in zones %}
                     <option value="{{ z }}" {% if zone_filter and zone_filter|lower == z|lower %}selected{% endif %}>{{ z }}</option>
@@ -178,7 +193,7 @@
                 </select>
                 <input type="text" name="q" id="resignedSearchInput" value="{{ search }}" class="form-control"
                        placeholder="Rechercher nom, matricule, zone..." onkeyup="filterResignedClient()"
-                       style="font-size:12px; padding:6px 12px; min-width:220px;">
+                       style="width:auto; font-size:12px; padding:7px 12px; min-width:230px;">
                 <button type="submit" class="btn btn-glass btn-sm" title="Filtrer">
                     <i class="fa-solid fa-filter"></i>
                 </button>

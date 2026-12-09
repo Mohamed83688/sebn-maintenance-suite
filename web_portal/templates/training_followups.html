@@ -50,34 +50,47 @@
     {% set pending_retakes = followups|selectattr('status', 'equalto', 'PENDING')|list %}
 
     <!-- KPI Summary -->
-    <div class="kpi-grid-3" style="margin-bottom:24px;">
-        <div class="card kpi-card">
-            <div class="kpi-icon" style="background:#FEE2E2; color:#B91C1C;">
-                <i class="fa-solid fa-bell"></i>
-            </div>
-            <div class="kpi-data">
-                <div class="kpi-value">{{ eligible_now|length }}</div>
-                <div class="kpi-label">Techniciens Éligibles Maintenant</div>
-            </div>
-        </div>
-        <div class="card kpi-card">
-            <div class="kpi-icon" style="background:#FEF3C7; color:#B45309;">
-                <i class="fa-solid fa-calendar-day"></i>
-            </div>
-            <div class="kpi-data">
-                <div class="kpi-value">{{ pending_retakes|length }}</div>
-                <div class="kpi-label">Dates / Formations à Planifier</div>
-            </div>
-        </div>
-        <div class="card kpi-card">
-            <div class="kpi-icon" style="background:#EEF2FF; color:#2E008B;">
-                <i class="fa-solid fa-percent"></i>
-            </div>
-            <div class="kpi-data">
-                <div class="kpi-value" style="font-size:17px;">
-                    {{ policy.retake_min_pct }}% / {{ policy.pass_threshold_pct }}%
+    <div class="kpi-grid kpi-grid-3 stagger" style="margin-bottom:24px;">
+        <div class="glass-card kpi-card accent-danger">
+            <div class="kpi-top">
+                <div>
+                    <div class="kpi-number">{{ eligible_now|length }}</div>
+                    <div class="kpi-name">Techniciens Éligibles Maintenant</div>
                 </div>
-                <div class="kpi-label">Seuils Formation / Réussite ({{ policy.pass_threshold_pct | note20_fmt }})</div>
+                <div class="kpi-icon-bg" style="background:#FEE2E2; color:#B91C1C;">
+                    <i class="fa-solid fa-bell"></i>
+                </div>
+            </div>
+            <div class="kpi-footer">
+                <span class="badge badge-danger"><i class="fa-solid fa-clock"></i> À convoquer</span>
+            </div>
+        </div>
+        <div class="glass-card kpi-card accent-warning">
+            <div class="kpi-top">
+                <div>
+                    <div class="kpi-number">{{ pending_retakes|length }}</div>
+                    <div class="kpi-name">Dates / Formations à Planifier</div>
+                </div>
+                <div class="kpi-icon-bg" style="background:#FEF3C7; color:#B45309;">
+                    <i class="fa-solid fa-calendar-day"></i>
+                </div>
+            </div>
+            <div class="kpi-footer">
+                <span class="badge badge-warning"><i class="fa-solid fa-hourglass-half"></i> En attente</span>
+            </div>
+        </div>
+        <div class="glass-card kpi-card" style="border-top:3px solid #2E008B;">
+            <div class="kpi-top">
+                <div>
+                    <div class="kpi-number" style="font-size:1.45rem;">{{ policy.retake_min_pct }}% / {{ policy.pass_threshold_pct }}%</div>
+                    <div class="kpi-name">Seuils Formation / Réussite ({{ policy.pass_threshold_pct | note20_fmt }})</div>
+                </div>
+                <div class="kpi-icon-bg" style="background:#EEF2FF; color:#2E008B;">
+                    <i class="fa-solid fa-percent"></i>
+                </div>
+            </div>
+            <div class="kpi-footer">
+                <span class="badge badge-primary"><i class="fa-solid fa-sliders"></i> Config active</span>
             </div>
         </div>
     </div>
