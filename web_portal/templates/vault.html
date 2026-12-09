@@ -7,6 +7,7 @@
 <style>
 .vault-layout {
     display: flex; gap: 24px; align-items: flex-start;
+    width: 100%; max-width: 100%; min-width: 0;
 }
 .vault-sidebar {
     width: 260px;
@@ -15,6 +16,12 @@
     border-radius: var(--radius-lg);
     padding: 20px; flex-shrink: 0;
     box-shadow: var(--shadow-sm);
+}
+.vault-sidebar .section-label {
+    font-family: var(--font-display);
+    font-size: 11px; font-weight: 800;
+    text-transform: uppercase; letter-spacing: 0.9px;
+    color: var(--text-dim);
 }
 .folder-item {
     display: flex; align-items: center; gap: 10px;
@@ -28,28 +35,41 @@
 .folder-item i { font-size: 16px; color: #EAB308; }
 .folder-item.active i { color: var(--primary); }
 
+.vault-content-col {
+    flex: 1 1 0%;
+    min-width: 0;
+    max-width: 100%;
+    width: 100%;
+    display: flex;
+    flex-direction: column;
+    gap: 24px;
+}
+
 .vault-main {
-    flex: 1; min-width: 0;
+    width: 100%; max-width: 100%; min-width: 0;
     background: #FFFFFF;
     border: 1px solid var(--border);
     border-radius: var(--radius-lg);
-    margin-bottom: 24px;
+    margin-bottom: 0;
     box-shadow: var(--shadow-sm);
+    overflow: hidden;
 }
 .vault-header {
-    padding: 20px 24px; border-bottom: 1px solid var(--border);
+    padding: 18px 22px; border-bottom: 1px solid var(--border);
     display: flex; align-items: center; justify-content: space-between;
+    gap: 12px; flex-wrap: wrap;
 }
-.vault-title { font-size: 15px; font-weight: 700; color: var(--text); }
+.vault-title { font-size: 15px; font-weight: 700; color: var(--text); min-width: 0; }
 
-.file-list { padding: 12px; display: flex; flex-direction: column; gap: 8px; }
+.file-list { padding: 12px; display: flex; flex-direction: column; gap: 8px; min-width: 0; }
 .file-item {
-    display: flex; align-items: center; gap: 16px;
+    display: flex; align-items: center; gap: 14px;
     padding: 12px 16px; border-radius: var(--radius-sm);
     background: #FFFFFF; border: 1px solid var(--border);
     transition: var(--transition-s);
+    min-width: 0; max-width: 100%;
 }
-.file-item:hover { background: #F8FAFF; border-color: var(--primary-border); transform: translateX(3px); }
+.file-item:hover { background: #F8FAFF; border-color: var(--primary-border); box-shadow: var(--shadow-xs); }
 .file-icon {
     width: 42px; height: 42px; border-radius: 10px;
     display: flex; align-items: center; justify-content: center;
@@ -57,10 +77,14 @@
 }
 .icon-pdf { background: var(--danger-bg); color: var(--danger); }
 .icon-excel { background: var(--success-bg); color: var(--success); }
-.file-info { flex: 1; min-width: 0; }
-.file-name { font-size: 13px; font-weight: 600; color: var(--text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.file-meta { font-size: 11px; color: var(--text-sec); margin-top: 3px; display: flex; gap: 12px; }
-.file-actions { display: flex; gap: 8px; }
+.file-info { flex: 1 1 0%; min-width: 0; max-width: 100%; overflow: hidden; }
+.file-name {
+    font-size: 13px; font-weight: 600; color: var(--text);
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+    display: block; max-width: 100%;
+}
+.file-meta { font-size: 11px; color: var(--text-sec); margin-top: 3px; display: flex; gap: 12px; flex-wrap: wrap; }
+.file-actions { display: flex; gap: 8px; flex-shrink: 0; }
 
 @media(max-width:960px) {
     .vault-layout { flex-direction: column; gap: 16px; }
@@ -73,17 +97,17 @@
 <div class="vault-layout">
     <!-- Sidebar -->
     <div class="vault-sidebar animate-scale">
-        <div class="section-label" style="margin-bottom:16px;">Catégories</div>
-        <div class="folder-item active"><i class="fa-solid fa-folder-open"></i> Tous les fichiers</div>
-        <div class="folder-item"><i class="fa-solid fa-folder"></i> Rapports PMA Remplis</div>
-        <div class="folder-item"><i class="fa-solid fa-folder"></i> Archives Rapports</div>
+        <div class="section-label" style="margin-bottom:14px;">Catégories</div>
+        <div class="folder-item active" onclick="filterVault('all', this)"><i class="fa-solid fa-folder-open"></i> Tous les fichiers</div>
+        <div class="folder-item" onclick="filterVault('ppe', this)"><i class="fa-solid fa-folder"></i> Rapports PMA Remplis</div>
+        <div class="folder-item" onclick="filterVault('archives', this)"><i class="fa-solid fa-folder"></i> Archives Rapports</div>
     </div>
 
     <!-- Main -->
-    <div style="flex:1; display:flex; flex-direction:column; gap:24px;">
+    <div class="vault-content-col">
         
         <!-- 1. Checklists Remplies (PPE Filled) -->
-        <div class="vault-main animate-up" style="animation-delay:0.1s;">
+        <div class="vault-main animate-up" id="vault-sec-ppe" style="animation-delay:0.1s;">
             <div class="vault-header">
                 <div class="vault-title">
                     <i class="fa-solid fa-file-excel" style="color:var(--success); margin-right:8px;"></i>
@@ -122,7 +146,7 @@
         </div>
 
         <!-- 2. Archives & Manuels -->
-        <div class="vault-main animate-up" style="animation-delay:0.2s;">
+        <div class="vault-main animate-up" id="vault-sec-archives" style="animation-delay:0.2s;">
             <div class="vault-header">
                 <div class="vault-title">
                     <i class="fa-solid fa-archive" style="color:var(--primary); margin-right:8px;"></i>
@@ -164,4 +188,22 @@
 
     </div>
 </div>
+<script>
+function filterVault(cat, el) {
+    document.querySelectorAll('.vault-sidebar .folder-item').forEach(function(item) {
+        item.classList.remove('active');
+        var ic = item.querySelector('i');
+        if (ic) { ic.className = 'fa-solid fa-folder'; }
+    });
+    if (el) {
+        el.classList.add('active');
+        var ic = el.querySelector('i');
+        if (ic) { ic.className = 'fa-solid fa-folder-open'; }
+    }
+    var ppeSec = document.getElementById('vault-sec-ppe');
+    var arcSec = document.getElementById('vault-sec-archives');
+    if (ppeSec) ppeSec.style.display = (cat === 'all' || cat === 'ppe') ? '' : 'none';
+    if (arcSec) arcSec.style.display = (cat === 'all' || cat === 'archives') ? '' : 'none';
+}
+</script>
 {% endblock %}
