@@ -821,163 +821,35 @@ class IMADatabase:
                 continue
         return None
 
-    def get_filtered_analytics(self, date_from=None, date_to=None, machine_id=None,
-                               technician=None, status=None, category=None,
-                               allowed_groups=None, allowed_equipments=None) -> dict:
-        """
-        Fetch filtered analytics metrics (including MTTR, MTBF, Top 10 SAP Equipment Used),
-        charts, and records for IMA dashboard. Fully compatible with MySQL & SQLite.
-        """
-        with self._conn() as conn:
-            all_rows = [dict(r) for r in conn.execute("SELECT * FROM interventions ORDER BY created_at DESC").fetchall()]
-            mach_rows = [dict(r) for r in conn.execute("SELECT machine_id, machine_name, group_name, project_name, machine_type, sap_code FROM machines").fetchall()]
-            sap_rows = [dict(r) for r in conn.execute("SELECT code, reference, description, machine_id, source_file FROM asp_codes").fetchall()]
-
-        # Deduplicate interventions by unique code (fallback id)
-        seen_codes = set()
-        unique_rows = []
-        for r in all_rows:
-            k = r.get("code") or f"id:{r.get('id')}"
-            if k not in seen_codes:
-                seen_codes.add(k)
-                unique_rows.append(r)
-
-        # Build lookup maps
-        mach_map = {str(m.get("machine_id") or "").strip(): m for m in mach_rows if m.get("machine_id")}
-        mach_sap_map = {mid: str(m.get("sap_code") or "").strip() for mid, m in mach_map.items() if m.get("sap_code")}
-        mach_name_map = {mid: str(m.get("machine_name") or mid).strip() for mid, m in mach_map.items()}
-        mach_group_map = {mid: str(m.get("group_name") or "").strip() for mid, m in mach_map.items()}
-        sap_desc_map = {str(s.get("code") or "").strip(): str(s.get("description") or "").strip() for s in sap_rows if s.get("code")}
-        sap_ref_map = {str(s.get("code") or "").strip(): str(s.get("reference") or "").strip() for s in sap_rows if s.get("code") and s.get("reference")}
-        sap_mach_map = {str(s.get("code") or "").strip(): str(s.get("machine_id") or "").strip() for s in sap_rows if s.get("code") and s.get("machine_id")}
-
-        # Filter dropdown source lists (from complete DB before filtering)
-        all_machines_set = {mid for mid in mach_map.keys() if mid} | {str(r.get("machine_id") or "").strip() for r in unique_rows if r.get("machine_id")}
-        all_machines = sorted(all_machines_set)
-        all_technicians = sorted({str(r.get("technician_name") or "").strip() for r in unique_rows if str(r.get("technician_name") or "").strip()})
-        all_categories = sorted({str(r.get("category") or "").strip() for r in unique_rows if str(r.get("category") or "").strip()})
-
-        # Normalize filter criteria
-        df_str = str(date_from).strip() if date_from and str(date_from).strip() else ""
-        dt_str = str(date_to).strip() if date_to and str(date_to).strip() else ""
-        single_mid = str(machine_id).strip() if machine_id and str(machine_id).strip() not in ("All", "", "Tous") else ""
-        tech_filter = str(technician).strip() if technician and str(technician).strip() not in ("All", "", "Tous") else ""
-        cat_filter = str(category).strip() if category and str(category).strip() not in ("All", "", "Tous") else ""
-        stat_filter = str(status).strip().upper() if status and str(status).strip() not in ("All", "", "Tous") else ""
-
-        grp_filter_set = {str(g).strip().lower() for g in (allowed_groups or []) if str(g).strip()}
-        eq_filter_set = {str(e).strip().lower() for e in (allowed_equipments or []) if str(e).strip()}
-
-        filtered = []
-        for r in unique_rows:
-            mid = str(r.get("machine_id") or "").strip()
-            grp = str(r.get("group_name") or "").strip() or mach_group_map.get(mid, "")
-            created_date = str(r.get("created_at") or "").replace("T", " ")[:10]
-
-            if df_str and created_date and created_date < df_str:
-                continue
-            if dt_str and created_date and created_date > dt_str:
-                continue
-            if single_mid and mid != single_mid:
-                continue
-            if eq_filter_set and mid.lower() not in eq_filter_set:
-                continue
-            elif grp_filter_set:
-                resolved_grp = mach_group_map.get(mid, grp).lower()
-                if grp.lower() not in grp_filter_set and resolved_grp not in grp_filter_set:
-                    continue
-            if tech_filter and tech_filter not in (str(r.get("technician_name") or "").strip(), str(r.get("technician_mat") or "").strip()):
-                continue
-            if cat_filter and str(r.get("category") or "").strip() != cat_filter:
-                continue
-            if stat_filter:
-                st = str(r.get("status") or "").strip().upper()
-                if stat_filter in ("CLOSED", "TERMINÉ", "TERMINÉE", "TERMINE"):
-                    if st not in ("CLOSED", "TERMINE", "TERMINÉE", "CLOTUREE", "CLÔTURÉE"):
-                        continue
-                elif stat_filter in ("OPEN", "EN COURS", "EN_COURS"):
-                    if st not in ("OPEN", "EN COURS", "EN_COURS"):
-                        continue
-                elif stat_filter in ("PENDING", "ATTENTE", "EN ATTENTE"):
-                    if st not in ("PENDING", "ATTENTE", "EN ATTENTE"):
-                        continue
-                elif st != stat_filter:
-                    continue
-
-            # Attach resolved SAP code & equipment name for downstream display
-            sap_id = str(r.get("code_asp") or "").strip() or mach_sap_map.get(mid, "")
-            r_copy = dict(r)
-            r_copy["sap_code"] = sap_id
-            if mid and mid in mach_name_map and not r_copy.get("machine_name"):
-                r_copy["machine_name"] = mach_name_map[mid]
-            filtered.append(r_copy)
-
-        # 1. Core KPIs + MTTR
-        total = len(filtered)
+    @classmethod
+    def _compute_mttr_mtbf(cls, rows: list[dict]) -> dict:
+        """Compute core counts, MTTR (min/hours), and timestamp-based MTBF for a list of interventions."""
+        total = len(rows)
         closed = 0
         open_count = 0
         pending = 0
         total_downtime = 0.0
         closed_downtimes = []
-
-        timeline_map = {}
-        status_map = {}
-        top_mach_map = {}
-        dt_mach_map = {}
-        sap_usage_map = {}
-        total_with_sap = 0
-
-        # For MTBF per machine
         per_machine_failures = {}
         all_failure_dts = []
 
-        for r in filtered:
+        for r in rows:
             st = str(r.get("status") or "").strip().upper()
             dt_min = float(r.get("downtime_minutes") or 0.0)
             total_downtime += dt_min
             mid = str(r.get("machine_id") or "").strip() or "Inconnue"
-            grp = str(r.get("group_name") or "").strip() or mach_group_map.get(mid, "")
 
             if st in ("CLOSED", "TERMINE", "TERMINÉE", "CLOTUREE", "CLÔTURÉE"):
                 closed += 1
-                st_label = "Terminée"
                 if dt_min > 0:
                     closed_downtimes.append(dt_min)
             elif st in ("OPEN", "EN COURS", "EN_COURS"):
                 open_count += 1
-                st_label = "En cours"
             elif st in ("PENDING", "ATTENTE", "EN ATTENTE"):
                 pending += 1
-                st_label = "En attente"
-            else:
-                st_label = st or "Autre"
 
-            status_map[st_label] = status_map.get(st_label, 0) + 1
-
-            period = str(r.get("created_at") or "").replace("T", " ")[:10] or "Inconnue"
-            if period not in timeline_map:
-                timeline_map[period] = {"period": period, "count": 0, "closed": 0, "open": 0, "downtime": 0.0}
-            timeline_map[period]["count"] += 1
-            if st_label == "Terminée":
-                timeline_map[period]["closed"] += 1
-            elif st_label == "En cours":
-                timeline_map[period]["open"] += 1
-            timeline_map[period]["downtime"] += dt_min
-
-            if mid not in top_mach_map:
-                top_mach_map[mid] = {"machine_id": mid, "group_name": grp, "count": 0, "total_downtime": 0.0}
-            top_mach_map[mid]["count"] += 1
-            top_mach_map[mid]["total_downtime"] += dt_min
-
-            if dt_min > 0:
-                if mid not in dt_mach_map:
-                    dt_mach_map[mid] = {"machine_id": mid, "total_downtime": 0.0, "count": 0}
-                dt_mach_map[mid]["total_downtime"] += dt_min
-                dt_mach_map[mid]["count"] += 1
-
-            # MTBF failure timestamp collection
-            start_dt = self._parse_iso_dt(r.get("start_time")) or self._parse_iso_dt(r.get("created_at"))
-            end_dt = self._parse_iso_dt(r.get("end_time")) or self._parse_iso_dt(r.get("closed_at"))
+            start_dt = cls._parse_iso_dt(r.get("start_time")) or cls._parse_iso_dt(r.get("created_at"))
+            end_dt = cls._parse_iso_dt(r.get("end_time")) or cls._parse_iso_dt(r.get("closed_at"))
             if start_dt:
                 all_failure_dts.append(start_dt)
                 per_machine_failures.setdefault(mid, []).append({
@@ -987,36 +859,12 @@ class IMADatabase:
                     "downtime_min": dt_min,
                 })
 
-            # Top 10 SAP Equipment aggregation (unique per intervention record)
-            sap_id = str(r.get("sap_code") or "").strip()
-            if sap_id:
-                total_with_sap += 1
-                linked_mid = sap_mach_map.get(sap_id) or (mid if mid != "Inconnue" else "")
-                eq_name = (
-                    sap_desc_map.get(sap_id)
-                    or (mach_name_map.get(linked_mid) if linked_mid else "")
-                    or (mid if mid != "Inconnue" else sap_id)
-                )
-                if sap_id not in sap_usage_map:
-                    sap_usage_map[sap_id] = {
-                        "sap_code": sap_id,
-                        "reference": sap_ref_map.get(sap_id, ""),
-                        "equipment_name": eq_name,
-                        "count": 0,
-                        "total_downtime": 0.0,
-                        "machines": set(),
-                    }
-                sap_usage_map[sap_id]["count"] += 1
-                sap_usage_map[sap_id]["total_downtime"] += dt_min
-                if mid != "Inconnue":
-                    sap_usage_map[sap_id]["machines"].add(mid)
-
         avg_downtime = round(sum(closed_downtimes) / len(closed_downtimes), 1) if closed_downtimes else 0.0
+        mttr_hours = round(avg_downtime / 60.0, 2) if avg_downtime > 0 else 0.0
         closure_rate = round((closed / total) * 100, 1) if total > 0 else 0.0
 
-        # 2. MTBF Calculation (Mean Time Between Failures — strictly from real timestamps)
         per_machine_intervals = []
-        for mid, failures in per_machine_failures.items():
+        for failures in per_machine_failures.values():
             if len(failures) < 2:
                 continue
             failures.sort(key=lambda f: (f["start_dt"], f["id"]))
@@ -1025,7 +873,7 @@ class IMADatabase:
                 f_curr = failures[idx + 1]
                 prev_start = f_prev["start_dt"]
                 curr_start = f_curr["start_dt"]
-                if f_prev["end_dt"] and f_prev["end_dt"] >= prev_start and f_prev["end_dt"] <= curr_start:
+                if f_prev["end_dt"] and prev_start <= f_prev["end_dt"] <= curr_start:
                     prev_end = f_prev["end_dt"]
                 else:
                     est_end = prev_start + datetime.timedelta(minutes=max(0.0, f_prev["downtime_min"]))
@@ -1075,7 +923,302 @@ class IMADatabase:
             mtbf_display = f"{mtbf_hours}"
             mtbf_unit = "h"
 
-        # 3. Top 10 SAP Equipment Used
+        return {
+            "total": total,
+            "closed": closed,
+            "open": open_count,
+            "pending": pending,
+            "total_downtime": round(total_downtime, 1),
+            "avg_downtime": avg_downtime,
+            "mttr_min": avg_downtime,
+            "mttr_hours": mttr_hours,
+            "closure_rate": closure_rate,
+            "mtbf_hours": mtbf_hours,
+            "mtbf_days": mtbf_days,
+            "mtbf_display": mtbf_display,
+            "mtbf_unit": mtbf_unit,
+            "mtbf_intervals": mtbf_intervals,
+            "mtbf_method": mtbf_method,
+            "mtbf_method_note": mtbf_method_note,
+        }
+
+    @classmethod
+    def _build_mttr_mtbf_periods(cls, scoped_rows: list[dict], filtered_rows: list[dict], ref_date_str: str = "") -> dict:
+        """Compute MTTR and MTBF summaries (day, week, month, lifetime) and chronological series."""
+        ref_date = datetime.date.today()
+        if ref_date_str:
+            parsed_ref = cls._parse_iso_dt(ref_date_str)
+            if parsed_ref:
+                ref_date = parsed_ref.date()
+
+        ref_day_str = ref_date.strftime("%Y-%m-%d")
+        week_start = ref_date - datetime.timedelta(days=ref_date.weekday())
+        week_end = week_start + datetime.timedelta(days=6)
+        week_start_str = week_start.strftime("%Y-%m-%d")
+        week_end_str = week_end.strftime("%Y-%m-%d")
+        ref_month_str = ref_date.strftime("%Y-%m")
+        iso_year, iso_week, _ = ref_date.isocalendar()
+
+        def _row_date_str(row: dict) -> str:
+            dt = cls._parse_iso_dt(row.get("start_time")) or cls._parse_iso_dt(row.get("created_at"))
+            if dt:
+                return dt.strftime("%Y-%m-%d")
+            return str(row.get("created_at") or "").replace("T", " ")[:10]
+
+        day_rows = []
+        week_rows = []
+        month_rows = []
+        for r in scoped_rows:
+            d_str = _row_date_str(r)
+            if not d_str:
+                continue
+            if d_str == ref_day_str:
+                day_rows.append(r)
+            if week_start_str <= d_str <= week_end_str:
+                week_rows.append(r)
+            if d_str[:7] == ref_month_str:
+                month_rows.append(r)
+
+        def _pack_summary(key: str, label: str, hint: str, subset: list[dict]) -> dict:
+            metrics = cls._compute_mttr_mtbf(subset)
+            metrics["key"] = key
+            metrics["label"] = label
+            metrics["period_hint"] = hint
+            return metrics
+
+        summary = {
+            "day": _pack_summary(
+                "day",
+                "Par Jour",
+                ref_date.strftime("%d/%m/%Y"),
+                day_rows,
+            ),
+            "week": _pack_summary(
+                "week",
+                "Par Semaine",
+                f"S{iso_week:02d} ({week_start.strftime('%d/%m')} – {week_end.strftime('%d/%m')})",
+                week_rows,
+            ),
+            "month": _pack_summary(
+                "month",
+                "Par Mois",
+                ref_date.strftime("%m/%Y"),
+                month_rows,
+            ),
+            "lifetime": _pack_summary(
+                "lifetime",
+                "Lifetime",
+                "Tout l'historique",
+                scoped_rows,
+            ),
+        }
+
+        day_buckets = {}
+        week_buckets = {}
+        month_buckets = {}
+        for r in filtered_rows:
+            dt = cls._parse_iso_dt(r.get("start_time")) or cls._parse_iso_dt(r.get("created_at"))
+            if not dt:
+                continue
+            d_key = dt.strftime("%Y-%m-%d")
+            y, w, _ = dt.isocalendar()
+            w_key = f"{y}-S{w:02d}"
+            m_key = dt.strftime("%Y-%m")
+            day_buckets.setdefault(d_key, []).append(r)
+            week_buckets.setdefault(w_key, []).append(r)
+            month_buckets.setdefault(m_key, []).append(r)
+
+        def _series_from_buckets(buckets: dict, limit: int) -> list[dict]:
+            items = []
+            for p_key in sorted(buckets.keys())[-limit:]:
+                m = cls._compute_mttr_mtbf(buckets[p_key])
+                m["period"] = p_key
+                items.append(m)
+            return items
+
+        lifetime_entry = dict(summary["lifetime"])
+        lifetime_entry["period"] = "Lifetime"
+
+        return {
+            "reference_date": ref_day_str,
+            "summary": summary,
+            "series": {
+                "day": _series_from_buckets(day_buckets, 30),
+                "week": _series_from_buckets(week_buckets, 16),
+                "month": _series_from_buckets(month_buckets, 24),
+                "lifetime": [lifetime_entry] if scoped_rows else [],
+            },
+        }
+
+    def get_filtered_analytics(self, date_from=None, date_to=None, machine_id=None,
+                               technician=None, status=None, category=None,
+                               allowed_groups=None, allowed_equipments=None) -> dict:
+        """
+        Fetch filtered analytics metrics (including MTTR, MTBF, Top 10 SAP Equipment Used),
+        charts, and records for IMA dashboard. Fully compatible with MySQL & SQLite.
+        """
+        with self._conn() as conn:
+            all_rows = [dict(r) for r in conn.execute("SELECT * FROM interventions ORDER BY created_at DESC").fetchall()]
+            mach_rows = [dict(r) for r in conn.execute("SELECT machine_id, machine_name, group_name, project_name, machine_type, sap_code FROM machines").fetchall()]
+            sap_rows = [dict(r) for r in conn.execute("SELECT code, reference, description, machine_id, source_file FROM asp_codes").fetchall()]
+
+        # Deduplicate interventions by unique code (fallback id)
+        seen_codes = set()
+        unique_rows = []
+        for r in all_rows:
+            k = r.get("code") or f"id:{r.get('id')}"
+            if k not in seen_codes:
+                seen_codes.add(k)
+                unique_rows.append(r)
+
+        # Build lookup maps
+        mach_map = {str(m.get("machine_id") or "").strip(): m for m in mach_rows if m.get("machine_id")}
+        mach_sap_map = {mid: str(m.get("sap_code") or "").strip() for mid, m in mach_map.items() if m.get("sap_code")}
+        mach_name_map = {mid: str(m.get("machine_name") or mid).strip() for mid, m in mach_map.items()}
+        mach_group_map = {mid: str(m.get("group_name") or "").strip() for mid, m in mach_map.items()}
+        sap_desc_map = {str(s.get("code") or "").strip(): str(s.get("description") or "").strip() for s in sap_rows if s.get("code")}
+        sap_ref_map = {str(s.get("code") or "").strip(): str(s.get("reference") or "").strip() for s in sap_rows if s.get("code") and s.get("reference")}
+        sap_mach_map = {str(s.get("code") or "").strip(): str(s.get("machine_id") or "").strip() for s in sap_rows if s.get("code") and s.get("machine_id")}
+
+        # Filter dropdown source lists (from complete DB before filtering)
+        all_machines_set = {mid for mid in mach_map.keys() if mid} | {str(r.get("machine_id") or "").strip() for r in unique_rows if r.get("machine_id")}
+        all_machines = sorted(all_machines_set)
+        all_technicians = sorted({str(r.get("technician_name") or "").strip() for r in unique_rows if str(r.get("technician_name") or "").strip()})
+        all_categories = sorted({str(r.get("category") or "").strip() for r in unique_rows if str(r.get("category") or "").strip()})
+
+        # Normalize filter criteria
+        df_str = str(date_from).strip() if date_from and str(date_from).strip() else ""
+        dt_str = str(date_to).strip() if date_to and str(date_to).strip() else ""
+        single_mid = str(machine_id).strip() if machine_id and str(machine_id).strip() not in ("All", "", "Tous") else ""
+        tech_filter = str(technician).strip() if technician and str(technician).strip() not in ("All", "", "Tous") else ""
+        cat_filter = str(category).strip() if category and str(category).strip() not in ("All", "", "Tous") else ""
+        stat_filter = str(status).strip().upper() if status and str(status).strip() not in ("All", "", "Tous") else ""
+
+        grp_filter_set = {str(g).strip().lower() for g in (allowed_groups or []) if str(g).strip()}
+        eq_filter_set = {str(e).strip().lower() for e in (allowed_equipments or []) if str(e).strip()}
+
+        scoped_rows = []
+        filtered = []
+        for r in unique_rows:
+            mid = str(r.get("machine_id") or "").strip()
+            grp = str(r.get("group_name") or "").strip() or mach_group_map.get(mid, "")
+            created_date = str(r.get("created_at") or "").replace("T", " ")[:10]
+
+            if single_mid and mid != single_mid:
+                continue
+            if eq_filter_set and mid.lower() not in eq_filter_set:
+                continue
+            elif grp_filter_set:
+                resolved_grp = mach_group_map.get(mid, grp).lower()
+                if grp.lower() not in grp_filter_set and resolved_grp not in grp_filter_set:
+                    continue
+            if tech_filter and tech_filter not in (str(r.get("technician_name") or "").strip(), str(r.get("technician_mat") or "").strip()):
+                continue
+            if cat_filter and str(r.get("category") or "").strip() != cat_filter:
+                continue
+            if stat_filter:
+                st = str(r.get("status") or "").strip().upper()
+                if stat_filter in ("CLOSED", "TERMINÉ", "TERMINÉE", "TERMINE"):
+                    if st not in ("CLOSED", "TERMINE", "TERMINÉE", "CLOTUREE", "CLÔTURÉE"):
+                        continue
+                elif stat_filter in ("OPEN", "EN COURS", "EN_COURS"):
+                    if st not in ("OPEN", "EN COURS", "EN_COURS"):
+                        continue
+                elif stat_filter in ("PENDING", "ATTENTE", "EN ATTENTE"):
+                    if st not in ("PENDING", "ATTENTE", "EN ATTENTE"):
+                        continue
+                elif st != stat_filter:
+                    continue
+
+            # Attach resolved SAP code & equipment name for downstream display
+            sap_id = str(r.get("code_asp") or "").strip() or mach_sap_map.get(mid, "")
+            r_copy = dict(r)
+            r_copy["sap_code"] = sap_id
+            if mid and mid in mach_name_map and not r_copy.get("machine_name"):
+                r_copy["machine_name"] = mach_name_map[mid]
+            scoped_rows.append(r_copy)
+
+            if df_str and created_date and created_date < df_str:
+                continue
+            if dt_str and created_date and created_date > dt_str:
+                continue
+            filtered.append(r_copy)
+
+        # 1. Core KPIs, MTTR & MTBF (shared helper)
+        core_kpis = self._compute_mttr_mtbf(filtered)
+        mttr_mtbf_periods = self._build_mttr_mtbf_periods(scoped_rows, filtered, dt_str)
+        total = core_kpis["total"]
+
+        timeline_map = {}
+        status_map = {}
+        top_mach_map = {}
+        dt_mach_map = {}
+        sap_usage_map = {}
+        total_with_sap = 0
+
+        for r in filtered:
+            st = str(r.get("status") or "").strip().upper()
+            dt_min = float(r.get("downtime_minutes") or 0.0)
+            mid = str(r.get("machine_id") or "").strip() or "Inconnue"
+            grp = str(r.get("group_name") or "").strip() or mach_group_map.get(mid, "")
+
+            if st in ("CLOSED", "TERMINE", "TERMINÉE", "CLOTUREE", "CLÔTURÉE"):
+                st_label = "Terminée"
+            elif st in ("OPEN", "EN COURS", "EN_COURS"):
+                st_label = "En cours"
+            elif st in ("PENDING", "ATTENTE", "EN ATTENTE"):
+                st_label = "En attente"
+            else:
+                st_label = st or "Autre"
+
+            status_map[st_label] = status_map.get(st_label, 0) + 1
+
+            period = str(r.get("created_at") or "").replace("T", " ")[:10] or "Inconnue"
+            if period not in timeline_map:
+                timeline_map[period] = {"period": period, "count": 0, "closed": 0, "open": 0, "downtime": 0.0}
+            timeline_map[period]["count"] += 1
+            if st_label == "Terminée":
+                timeline_map[period]["closed"] += 1
+            elif st_label == "En cours":
+                timeline_map[period]["open"] += 1
+            timeline_map[period]["downtime"] += dt_min
+
+            if mid not in top_mach_map:
+                top_mach_map[mid] = {"machine_id": mid, "group_name": grp, "count": 0, "total_downtime": 0.0}
+            top_mach_map[mid]["count"] += 1
+            top_mach_map[mid]["total_downtime"] += dt_min
+
+            if dt_min > 0:
+                if mid not in dt_mach_map:
+                    dt_mach_map[mid] = {"machine_id": mid, "total_downtime": 0.0, "count": 0}
+                dt_mach_map[mid]["total_downtime"] += dt_min
+                dt_mach_map[mid]["count"] += 1
+
+            # Top 10 SAP Equipment aggregation (unique per intervention record)
+            sap_id = str(r.get("sap_code") or "").strip()
+            if sap_id:
+                total_with_sap += 1
+                linked_mid = sap_mach_map.get(sap_id) or (mid if mid != "Inconnue" else "")
+                eq_name = (
+                    sap_desc_map.get(sap_id)
+                    or (mach_name_map.get(linked_mid) if linked_mid else "")
+                    or (mid if mid != "Inconnue" else sap_id)
+                )
+                if sap_id not in sap_usage_map:
+                    sap_usage_map[sap_id] = {
+                        "sap_code": sap_id,
+                        "reference": sap_ref_map.get(sap_id, ""),
+                        "equipment_name": eq_name,
+                        "count": 0,
+                        "total_downtime": 0.0,
+                        "machines": set(),
+                    }
+                sap_usage_map[sap_id]["count"] += 1
+                sap_usage_map[sap_id]["total_downtime"] += dt_min
+                if mid != "Inconnue":
+                    sap_usage_map[sap_id]["machines"].add(mid)
+
+        # 2. Top 10 SAP Equipment Used
         sap_sorted = sorted(
             sap_usage_map.values(),
             key=lambda x: (-x["count"], -x["total_downtime"], x["sap_code"]),
@@ -1104,22 +1247,8 @@ class IMADatabase:
         dt_machines_list = sorted(dt_mach_map.values(), key=lambda x: (-x["total_downtime"], -x["count"]))[:10]
 
         return {
-            "kpis": {
-                "total": total,
-                "closed": closed,
-                "open": open_count,
-                "pending": pending,
-                "total_downtime": total_downtime,
-                "avg_downtime": avg_downtime,
-                "closure_rate": closure_rate,
-                "mtbf_hours": mtbf_hours,
-                "mtbf_days": mtbf_days,
-                "mtbf_display": mtbf_display,
-                "mtbf_unit": mtbf_unit,
-                "mtbf_intervals": mtbf_intervals,
-                "mtbf_method": mtbf_method,
-                "mtbf_method_note": mtbf_method_note,
-            },
+            "kpis": core_kpis,
+            "mttr_mtbf_periods": mttr_mtbf_periods,
             "timeline": timeline_list,
             "by_status": status_list,
             "top_machines": top_machines_list,

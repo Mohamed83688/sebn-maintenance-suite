@@ -175,6 +175,157 @@
     font-weight: 500;
 }
 
+/* ── MTTR & MTBF PERIOD BREAKDOWN PANEL ────────────── */
+.period-panel {
+    background: #FFFFFF;
+    border: 1px solid var(--border);
+    border-radius: var(--radius-lg);
+    padding: 20px 22px;
+    box-shadow: var(--shadow-sm);
+    margin-bottom: 24px;
+}
+.period-panel-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    flex-wrap: wrap;
+    margin-bottom: 16px;
+    padding-bottom: 12px;
+    border-bottom: 1px solid var(--border);
+}
+.period-tabs {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    padding: 4px;
+    background: var(--bg-page);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+}
+.period-tab-btn {
+    border: none;
+    background: transparent;
+    color: var(--text-sec);
+    font-family: inherit;
+    font-size: 11.5px;
+    font-weight: 700;
+    padding: 6px 12px;
+    border-radius: 7px;
+    cursor: pointer;
+    transition: var(--transition);
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+}
+.period-tab-btn:hover { color: var(--text); background: rgba(255,255,255,0.65); }
+.period-tab-btn.active {
+    background: #2E008B;
+    color: #FFFFFF;
+    box-shadow: 0 2px 6px rgba(46, 0, 139, 0.22);
+}
+.period-cards-4 {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 14px;
+    margin-bottom: 18px;
+}
+@media (max-width: 1100px) { .period-cards-4 { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (max-width: 600px)  { .period-cards-4 { grid-template-columns: 1fr; } }
+
+.period-card {
+    background: #F8FAFC;
+    border: 1.5px solid var(--border);
+    border-radius: 12px;
+    padding: 14px 16px;
+    cursor: pointer;
+    transition: var(--transition);
+    position: relative;
+}
+.period-card:hover {
+    border-color: rgba(46, 0, 139, 0.35);
+    background: #FFFFFF;
+    transform: translateY(-2px);
+    box-shadow: var(--shadow-xs);
+}
+.period-card.active {
+    background: #FFFFFF;
+    border-color: #2E008B;
+    box-shadow: 0 6px 18px rgba(46, 0, 139, 0.10);
+}
+.period-card-top {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    margin-bottom: 10px;
+}
+.period-card-title {
+    font-size: 11.5px;
+    font-weight: 800;
+    text-transform: uppercase;
+    letter-spacing: 0.6px;
+    color: var(--text);
+}
+.period-card-hint {
+    font-size: 10px;
+    font-weight: 700;
+    padding: 2px 7px;
+    border-radius: 999px;
+    background: rgba(46, 0, 139, 0.08);
+    color: #2E008B;
+    white-space: nowrap;
+}
+.period-metrics-split {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 10px;
+    padding-top: 8px;
+    border-top: 1px dashed var(--border);
+}
+.period-metric-label {
+    font-size: 9.5px;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 0.5px;
+    color: var(--text-dim);
+    margin-bottom: 2px;
+}
+.period-metric-val {
+    font-size: 1.15rem;
+    font-weight: 800;
+    line-height: 1.15;
+}
+.period-metric-sub {
+    font-size: 10px;
+    color: var(--text-sec);
+    margin-top: 2px;
+}
+.period-card-foot {
+    margin-top: 10px;
+    padding-top: 8px;
+    border-top: 1px solid var(--border);
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    font-size: 10.5px;
+    color: var(--text-sec);
+    font-weight: 600;
+}
+.period-visual-grid {
+    display: grid;
+    grid-template-columns: 1.55fr 1fr;
+    gap: 18px;
+    align-items: stretch;
+}
+@media (max-width: 992px) { .period-visual-grid { grid-template-columns: 1fr; } }
+.period-table-wrap {
+    max-height: 260px;
+    overflow-y: auto;
+    border: 1px solid var(--border);
+    border-radius: 10px;
+}
+
 /* ── CHARTS SECTION ─────────────────────────────────── */
 .charts-grid-2 {
     display: grid;
@@ -419,6 +570,118 @@
             {% else %}
                 Temps moyen entre pannes (&ge; 2 pannes)
             {% endif %}
+        </div>
+    </div>
+</div>
+
+<!-- ── MTTR & MTBF BY PERIOD (DAY / WEEK / MONTH / LIFETIME) ─── -->
+{% set pm_data = data.mttr_mtbf_periods if data.mttr_mtbf_periods else {} %}
+{% set pm_summary = pm_data.summary if pm_data and pm_data.summary else {} %}
+<div class="period-panel animate-up" id="mttrMtbfPeriodPanel">
+    <div class="period-panel-header">
+        <div>
+            <div class="chart-title" style="font-size:14.5px;">
+                <i class="fa-solid fa-layer-group" style="color:var(--primary);"></i>
+                MTTR &amp; MTBF par Période (Par Jour · Par Semaine · Par Mois · Lifetime)
+            </div>
+            <div style="font-size:11.5px; color:var(--text-sec); margin-top:3px;">
+                Comparaison des indicateurs de fiabilité et réparation sur les périodes actuelles et l'historique complet.
+            </div>
+        </div>
+        <div class="period-tabs" role="tablist" aria-label="Granularité MTTR et MTBF">
+            <button type="button" class="period-tab-btn" data-period="day" onclick="selectMttrMtbfPeriod('day')">
+                <i class="fa-solid fa-calendar-day"></i> Par Jour
+            </button>
+            <button type="button" class="period-tab-btn" data-period="week" onclick="selectMttrMtbfPeriod('week')">
+                <i class="fa-solid fa-calendar-week"></i> Par Semaine
+            </button>
+            <button type="button" class="period-tab-btn" data-period="month" onclick="selectMttrMtbfPeriod('month')">
+                <i class="fa-solid fa-calendar-days"></i> Par Mois
+            </button>
+            <button type="button" class="period-tab-btn active" data-period="lifetime" onclick="selectMttrMtbfPeriod('lifetime')">
+                <i class="fa-solid fa-infinity"></i> Lifetime
+            </button>
+        </div>
+    </div>
+
+    <div class="period-cards-4">
+        {% for p_key, p_icon in [('day', 'fa-calendar-day'), ('week', 'fa-calendar-week'), ('month', 'fa-calendar-days'), ('lifetime', 'fa-infinity')] %}
+        {% set card = pm_summary.get(p_key, {}) %}
+        <div class="period-card {% if p_key == 'lifetime' %}active{% endif %}"
+             data-period-card="{{ p_key }}"
+             onclick="selectMttrMtbfPeriod('{{ p_key }}')"
+             title="{{ card.get('mtbf_method_note', '') }}">
+            <div class="period-card-top">
+                <span class="period-card-title">
+                    <i class="fa-solid {{ p_icon }}" style="color:#2E008B; margin-right:4px;"></i>
+                    {{ card.get('label', p_key|upper) }}
+                </span>
+                <span class="period-card-hint">{{ card.get('period_hint', '—') }}</span>
+            </div>
+            <div class="period-metrics-split">
+                <div>
+                    <div class="period-metric-label">MTTR</div>
+                    <div class="period-metric-val" style="color:var(--purple);">
+                        {{ card.get('avg_downtime', 0) }}<span style="font-size:0.78rem;"> min</span>
+                    </div>
+                    <div class="period-metric-sub">{{ card.get('mttr_hours', 0) }} h / interv.</div>
+                </div>
+                <div>
+                    <div class="period-metric-label">MTBF</div>
+                    <div class="period-metric-val" style="color:#4F46E5;">
+                        {% if card.get('mtbf_display') and card.get('mtbf_display') != 'N/A' %}
+                            {{ card.get('mtbf_display') }}<span style="font-size:0.78rem;"> {{ card.get('mtbf_unit', '') }}</span>
+                        {% else %}
+                            <span style="font-size:0.95rem; color:var(--text-dim);">N/A</span>
+                        {% endif %}
+                    </div>
+                    <div class="period-metric-sub">
+                        {% if card.get('mtbf_hours') is not none %}
+                            {{ card.get('mtbf_hours') }} h ({{ card.get('mtbf_intervals', 0) }} int.)
+                        {% else %}
+                            &lt; 2 pannes
+                        {% endif %}
+                    </div>
+                </div>
+            </div>
+            <div class="period-card-foot">
+                <span>{{ card.get('total', 0) }} interv. ({{ card.get('closed', 0) }} clôturées)</span>
+                <span>{{ (card.get('total_downtime', 0) or 0)|round(0)|int }} min arrêt</span>
+            </div>
+        </div>
+        {% endfor %}
+    </div>
+
+    <div class="period-visual-grid">
+        <div>
+            <div style="display:flex; align-items:center; justify-content:space-between; margin-bottom:8px;">
+                <span style="font-size:12px; font-weight:700; color:var(--text);" id="periodChartSubtitle">
+                    Historique MTTR &amp; MTBF — Lifetime (Global)
+                </span>
+                <span class="chart-badge" id="periodSeriesCount">Global</span>
+            </div>
+            <div class="chart-canvas-box" style="height:240px;">
+                <canvas id="chartMttrMtbfPeriods"></canvas>
+            </div>
+        </div>
+        <div>
+            <div style="display:flex; align-items:center; justify-content:space-between; margin-bottom:8px;">
+                <span style="font-size:12px; font-weight:700; color:var(--text);">Détail par Période</span>
+                <span class="chart-badge">MTTR / MTBF</span>
+            </div>
+            <div class="period-table-wrap">
+                <table class="data-table" id="periodBreakdownTable" style="font-size:11.5px;">
+                    <thead>
+                        <tr>
+                            <th>Période</th>
+                            <th>Interv.</th>
+                            <th>MTTR</th>
+                            <th>MTBF</th>
+                        </tr>
+                    </thead>
+                    <tbody id="periodBreakdownBody"></tbody>
+                </table>
+            </div>
         </div>
     </div>
 </div>
@@ -871,6 +1134,123 @@ document.addEventListener('DOMContentLoaded', function() {
             }
         });
     }
+
+    // ── 5B. MTTR & MTBF BY PERIOD (DAY / WEEK / MONTH / LIFETIME) ─
+    const periodCanvas = document.getElementById('chartMttrMtbfPeriods');
+    const periodsPayload = rawData.mttr_mtbf_periods || {};
+    const periodSeriesMap = periodsPayload.series || {};
+    let mttrMtbfPeriodChart = null;
+
+    const PERIOD_TITLES = {
+        day: 'Évolution Par Jour (30 derniers jours actifs)',
+        week: 'Évolution Par Semaine (16 dernières semaines ISO)',
+        month: 'Évolution Par Mois (24 derniers mois)',
+        lifetime: 'Vue Lifetime (Tout l\'historique filtré)'
+    };
+
+    window.selectMttrMtbfPeriod = function(periodKey) {
+        const key = ['day', 'week', 'month', 'lifetime'].includes(periodKey) ? periodKey : 'lifetime';
+
+        document.querySelectorAll('.period-tab-btn').forEach(btn => {
+            btn.classList.toggle('active', btn.dataset.period === key);
+        });
+        document.querySelectorAll('.period-card').forEach(card => {
+            card.classList.toggle('active', card.dataset.periodCard === key);
+        });
+
+        const rows = (periodSeriesMap[key] || []).slice();
+        const subtitleEl = document.getElementById('periodChartSubtitle');
+        const countEl = document.getElementById('periodSeriesCount');
+        if (subtitleEl) subtitleEl.textContent = PERIOD_TITLES[key] || key;
+        if (countEl) countEl.textContent = rows.length + ' période(s)';
+
+        const tbody = document.getElementById('periodBreakdownBody');
+        if (tbody) {
+            if (!rows.length) {
+                tbody.innerHTML = '<tr><td colspan="4" style="text-align:center; padding:18px; color:var(--text-dim);">Aucune donnée disponible sur cette granularité.</td></tr>';
+            } else {
+                const descRows = rows.slice().reverse();
+                tbody.innerHTML = descRows.map(item => {
+                    const mtbfText = (item.mtbf_display && item.mtbf_display !== 'N/A')
+                        ? `${item.mtbf_display} ${item.mtbf_unit || ''}`
+                        : '<span style="color:var(--text-dim);">N/A</span>';
+                    return `<tr>
+                        <td style="font-weight:700; white-space:nowrap;">${item.period || '—'}</td>
+                        <td>${item.total || 0} <span style="color:var(--text-dim); font-size:10px;">(${item.closed || 0})</span></td>
+                        <td style="font-weight:700; color:var(--purple);">${item.avg_downtime || 0} min</td>
+                        <td style="font-weight:700; color:#4F46E5;">${mtbfText}</td>
+                    </tr>`;
+                }).join('');
+            }
+        }
+
+        if (!periodCanvas) return;
+        const labels = rows.length ? rows.map(x => x.period) : ['Aucune donnée'];
+        const mttrVals = rows.length ? rows.map(x => x.avg_downtime || 0) : [0];
+        const mtbfVals = rows.length ? rows.map(x => x.mtbf_hours !== null && x.mtbf_hours !== undefined ? x.mtbf_hours : null) : [null];
+
+        if (mttrMtbfPeriodChart) {
+            mttrMtbfPeriodChart.destroy();
+        }
+        mttrMtbfPeriodChart = new Chart(periodCanvas, {
+            type: 'bar',
+            data: {
+                labels: labels,
+                datasets: [
+                    {
+                        label: 'MTTR (min)',
+                        data: mttrVals,
+                        backgroundColor: 'rgba(124, 58, 237, 0.78)',
+                        borderColor: '#7C3AED',
+                        borderRadius: 5,
+                        yAxisID: 'y',
+                        order: 2
+                    },
+                    {
+                        label: 'MTBF (heures)',
+                        data: mtbfVals,
+                        type: 'line',
+                        borderColor: '#4F46E5',
+                        backgroundColor: 'rgba(79, 70, 229, 0.14)',
+                        pointBackgroundColor: '#4F46E5',
+                        pointRadius: 4,
+                        tension: 0.25,
+                        spanGaps: true,
+                        yAxisID: 'y1',
+                        order: 1
+                    }
+                ]
+            },
+            options: {
+                responsive: true,
+                maintainAspectRatio: false,
+                plugins: {
+                    legend: {
+                        position: 'top',
+                        labels: { boxWidth: 12, font: { family: "'Montserrat', sans-serif", size: 11, weight: '600' } }
+                    }
+                },
+                scales: {
+                    x: { grid: { color: '#F1F5F9' }, ticks: { font: { family: "'Montserrat', sans-serif", size: 10, weight: '600' } } },
+                    y: {
+                        beginAtZero: true,
+                        grid: { color: '#F1F5F9' },
+                        title: { display: true, text: 'MTTR (min)', font: { family: "'Montserrat', sans-serif", size: 10, weight: '600' } }
+                    },
+                    y1: {
+                        beginAtZero: true,
+                        position: 'right',
+                        grid: { drawOnChartArea: false },
+                        title: { display: true, text: 'MTBF (heures)', font: { family: "'Montserrat', sans-serif", size: 10, weight: '600' } }
+                    }
+                }
+            }
+        });
+    };
+
+    // Initialize default view on Month or Lifetime (show Month trend if monthly points exist, else Lifetime)
+    const initialPeriodKey = (periodSeriesMap.month && periodSeriesMap.month.length > 0) ? 'month' : 'lifetime';
+    window.selectMttrMtbfPeriod(initialPeriodKey);
 
     // ── 6. CLIENT-SIDE TABLE FILTER ───────────────────────
     const searchInput = document.getElementById('tableFilterInput');
