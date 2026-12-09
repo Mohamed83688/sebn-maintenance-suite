@@ -1820,10 +1820,12 @@ def exam_save_config(exam_id: int):
     exam_mgr.update_exam_details(exam_id, title, description, duration, passing_score, status)
 
     correct_answers_map = {}
-    for key, value in request.form.items():
+    for key in request.form.keys():
         if key.startswith('correct_answer_'):
             q_id = key.replace('correct_answer_', '')
-            correct_answers_map[q_id] = int(value)
+            vals = [int(v) for v in request.form.getlist(key) if str(v).strip()]
+            if vals:
+                correct_answers_map[q_id] = vals[0] if len(vals) == 1 else vals
 
     exam_mgr.save_exam_answers_setup(exam_id, correct_answers_map)
     flash("Configuration de l'examen enregistrée avec succès.", "success")
@@ -2050,6 +2052,7 @@ def exam_take_view(attempt_id: int):
         return redirect(url_for('exam_result_view', attempt_id=attempt_id))
 
     saved_answers = exam_mgr.get_saved_answers_for_attempt(attempt_id)
+    saved_answer_ids = exam_mgr.get_saved_answer_ids_map(attempt_id)
     saved_text_answers = exam_mgr.get_saved_text_answers_for_attempt(attempt_id)
     
     return render_template(
@@ -2058,6 +2061,7 @@ def exam_take_view(attempt_id: int):
         exam=exam, 
         remaining_seconds=rem_seconds, 
         saved_answers=saved_answers,
+        saved_answer_ids=saved_answer_ids,
         saved_text_answers=saved_text_answers,
         tech=u
     )
@@ -2070,6 +2074,7 @@ def exam_save_answer():
     attempt_id = data.get('attempt_id')
     question_id = data.get('question_id')
     selected_answer_id = data.get('selected_answer_id')
+    selected_answer_ids = data.get('selected_answer_ids')
     answer_text = data.get('answer_text')
 
     if attempt_id and question_id:
@@ -2078,7 +2083,8 @@ def exam_save_answer():
             exam_mgr.save_attempt_answer(
                 attempt_id, question_id, 
                 selected_answer_id=selected_answer_id,
-                answer_text=answer_text
+                answer_text=answer_text,
+                selected_answer_ids=selected_answer_ids
             )
             return jsonify({"status": "success"})
             
@@ -2098,16 +2104,20 @@ def exam_submit(attempt_id: int):
         flash("Accès non autorisé.", "danger")
         return redirect(url_for('training'))
 
-    # Save any form responses submitted with the form POST
-    for k, v in request.form.items():
+    # Save any form responses submitted with the form POST (supports 1+ checked answers)
+    for k in request.form.keys():
         if k.startswith('question_'):
             try:
                 qid = int(k.replace('question_', ''))
-                ans_id = int(v)
-                exam_mgr.save_attempt_answer(attempt_id, qid, selected_answer_id=ans_id)
+                raw_vals = [int(x) for x in request.form.getlist(k) if str(x).strip()]
+                if len(raw_vals) > 1:
+                    exam_mgr.save_attempt_answer(attempt_id, qid, selected_answer_ids=raw_vals)
+                elif len(raw_vals) == 1:
+                    exam_mgr.save_attempt_answer(attempt_id, qid, selected_answer_id=raw_vals[0])
             except Exception:
                 pass
         elif k.startswith('labeling_answers_'):
+            v = request.form.get(k)
             try:
                 qid = int(k.replace('labeling_answers_', ''))
                 if v and str(v).strip():
@@ -2115,6 +2125,7 @@ def exam_submit(attempt_id: int):
             except Exception:
                 pass
         elif k.startswith('text_answer_'):
+            v = request.form.get(k)
             try:
                 qid = int(k.replace('text_answer_', ''))
                 if v and str(v).strip():
@@ -2563,11 +2574,18 @@ def admin_exam_add_question(exam_id: int):
         return jsonify({'error': 'Texte de la question requis'}), 400
 
     choices = []
-    correct_idx = request.form.get('correct_choice', type=int) or 0
+    correct_indices = set()
+    for val in request.form.getlist('correct_choice'):
+        try:
+            correct_indices.add(int(val))
+        except (TypeError, ValueError):
+            pass
+    if not correct_indices:
+        correct_indices.add(0)
     for i in range(4):
         txt = request.form.get(f'choice_{i}', '').strip()
         if txt:
-            choices.append({'answer_text': txt, 'is_correct': 1 if i == correct_idx else 0})
+            choices.append({'answer_text': txt, 'is_correct': 1 if i in correct_indices else 0})
 
     if not choices:
         return jsonify({'error': 'Au moins une réponse est requise'}), 400

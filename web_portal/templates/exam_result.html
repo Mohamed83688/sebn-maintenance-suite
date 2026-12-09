@@ -516,9 +516,16 @@
                 {% endif %}
 
             {% else %}
-                <!-- QCM / True-False: show all options with user answer vs correct -->
+                <!-- QCM / True-False: show all options with user answer(s) vs correct answer(s) -->
+                {% if (item.correct_answer_ids|length) > 1 %}
+                <div style="margin-bottom:8px;">
+                    <span style="display:inline-flex; align-items:center; gap:5px; font-size:11px; font-weight:700; color:#3730A3; background:#EEF2FF; border:1px solid #C7D2FE; padding:3px 9px; border-radius:999px;">
+                        <i class="fa-solid fa-list-check"></i> Question à choix multiples ({{ item.correct_answer_ids|length }} bonnes réponses)
+                    </span>
+                </div>
+                {% endif %}
                 {% for ans in item.answers %}
-                {% set is_user_ans = (item.user_answer and item.user_answer.id == ans.id) %}
+                {% set is_user_ans = (ans.id in (item.user_answer_ids or [])) or (item.user_answer and item.user_answer.id == ans.id) %}
                 {% set is_correct_ans = (ans.is_correct == 1) %}
 
                 {% if is_user_ans and is_correct_ans %}
@@ -562,7 +569,9 @@
                 {% if not item.answered %}
                 <div style="font-size:13px; color:#94A3B8; font-style:italic; padding:8px 0; margin-top:4px;">
                     <i class="fa-solid fa-circle-minus"></i> Aucune réponse sélectionnée.
-                    {% if item.correct_answer %}
+                    {% if item.correct_answers_list %}
+                    La/les bonne(s) réponse(s) : <strong style="color:#065F46;">{{ item.correct_answers_list | map(attribute='answer_text') | join(' · ') }}</strong>
+                    {% elif item.correct_answer %}
                     La bonne réponse était : <strong style="color:#065F46;">{{ item.correct_answer.answer_text }}</strong>
                     {% endif %}
                 </div>

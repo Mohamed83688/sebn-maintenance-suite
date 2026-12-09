@@ -49,7 +49,8 @@
     border-color: #A7F3D0;
     color: #065F46;
 }
-.choice-row input[type="radio"] {
+.choice-row input[type="radio"],
+.choice-row input[type="checkbox"] {
     margin-right: 12px;
 }
 </style>
@@ -176,11 +177,16 @@
                     </div>
                     {% endif %}
                     
-                    <!-- Choices list -->
+                    <!-- Choices list (supports 1+ answers for QCM) -->
                     {% set alphabet = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ' %}
+                    {% set is_tf = (q.question_type == 'true_false') %}
                     {% for ans in q.answers %}
-                    <label class="choice-row {% if ans.is_correct == 1 %}correct{% endif %}" onclick="onSelectAnswer(this, {{ q.id }})">
-                        <input type="radio" name="correct_answer_{{ q.id }}" value="{{ ans.id }}" {% if ans.is_correct == 1 %}checked{% endif %}>
+                    <label class="choice-row {% if ans.is_correct == 1 %}correct{% endif %}">
+                        <input type="{{ 'radio' if is_tf else 'checkbox' }}"
+                               name="correct_answer_{{ q.id }}"
+                               value="{{ ans.id }}"
+                               {% if ans.is_correct == 1 %}checked{% endif %}
+                               onchange="onToggleAnswer(this, {{ q.id }})">
                         <span style="font-weight:500; margin-right:6px; color:var(--text-sec);">{{ alphabet[loop.index0] }}.</span>
                         <span style="font-size:13px;">{{ ans.answer_text }}</span>
                     </label>
@@ -199,24 +205,28 @@
 // helper filter char mapping
 const CHARS = ['A', 'B', 'C', 'D', 'E', 'F', 'G'];
 
-function onSelectAnswer(labelEl, questionId) {
-    // Remove correct class from siblings
-    const card = labelEl.closest('.question-card');
-    card.querySelectorAll('.choice-row').forEach(row => row.classList.remove('correct'));
-    
-    // Add correct class to clicked
-    labelEl.classList.add('correct');
-    
-    // Update badge status on card
-    card.classList.remove('no-correct');
-    card.classList.add('has-correct');
-    
+function onToggleAnswer(inputEl, questionId) {
+    const card = inputEl.closest('.question-card');
+    card.querySelectorAll('.choice-row').forEach(row => {
+        const inp = row.querySelector('input[type="radio"], input[type="checkbox"]');
+        row.classList.toggle('correct', !!(inp && inp.checked));
+    });
+
+    const anyChecked = card.querySelectorAll('input:checked').length > 0;
+    card.classList.toggle('has-correct', anyChecked);
+    card.classList.toggle('no-correct', !anyChecked);
+
     const statusText = card.querySelector('span[style*="color"]');
     if (statusText) {
-        statusText.style.color = '#10B981';
-        statusText.innerHTML = '<i class="fa-solid fa-circle-check"></i> Prêt';
+        if (anyChecked) {
+            statusText.style.color = '#10B981';
+            statusText.innerHTML = '<i class="fa-solid fa-circle-check"></i> Prêt';
+        } else {
+            statusText.style.color = '#EF4444';
+            statusText.innerHTML = '<i class="fa-solid fa-circle-exclamation"></i> À configurer';
+        }
     }
-    
+
     updateCounterBadges();
 }
 

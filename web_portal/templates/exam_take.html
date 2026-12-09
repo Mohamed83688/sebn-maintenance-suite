@@ -569,15 +569,34 @@
                                 </div>
                             </div>
                         {% else %}
-                            <!-- Standard QCM (multiple_choice) -->
+                            {% set saved_list = saved_answer_ids.get(q.id, []) if saved_answer_ids else ([saved_answers.get(q.id)] if saved_answers.get(q.id) else []) %}
+                            {% if q.is_multi_answer %}
+                            <!-- Multi-Answer QCM (1+ answers) -->
+                            <div style="margin:6px 0 8px;">
+                                <span style="display:inline-flex; align-items:center; gap:6px; font-size:11.5px; font-weight:700; color:#3730A3; background:#EEF2FF; border:1px solid #C7D2FE; padding:4px 10px; border-radius:999px;">
+                                    <i class="fa-solid fa-list-check"></i> Plusieurs réponses possibles (cochez toutes les bonnes réponses)
+                                </span>
+                            </div>
                             {% for ans in q.answers %}
-                            {% set is_saved = (saved_answers.get(q.id) == ans.id) %}
+                            {% set is_saved = (ans.id in saved_list) %}
+                            <label class="option-btn {% if is_saved %}selected{% endif %}">
+                                <input type="checkbox" name="question_{{ q.id }}" value="{{ ans.id }}" {% if is_saved %}checked{% endif %} onchange="syncMultiOption(this, {{ q.id }})" style="display:none;">
+                                <i class="multi-box-icon fa-fw {% if is_saved %}fa-solid fa-square-check{% else %}fa-regular fa-square{% endif %}" style="margin-right:10px; font-size:15px; color:{% if is_saved %}var(--primary){% else %}#94A3B8{% endif %};"></i>
+                                <span style="font-weight:700; margin-right:10px;">{{ alphabet[loop.index0] }}.</span>
+                                <span style="font-size:13px;">{{ ans.answer_text }}</span>
+                            </label>
+                            {% endfor %}
+                            {% else %}
+                            <!-- Standard Single-Choice QCM (multiple_choice) -->
+                            {% for ans in q.answers %}
+                            {% set is_saved = (ans.id in saved_list) or (saved_answers.get(q.id) == ans.id) %}
                             <label class="option-btn {% if is_saved %}selected{% endif %}" onclick="selectOption(this, {{ q.id }}, {{ ans.id }})">
                                 <input type="radio" name="question_{{ q.id }}" value="{{ ans.id }}" {% if is_saved %}checked{% endif %} style="display:none;">
                                 <span style="font-weight:700; margin-right:10px;">{{ alphabet[loop.index0] }}.</span>
                                 <span style="font-size:13px;">{{ ans.answer_text }}</span>
                             </label>
                             {% endfor %}
+                            {% endif %}
                         {% endif %}
 
                     {% endif %}
@@ -605,7 +624,8 @@
             
             <div class="nav-grid">
                 {% for q in exam.questions %}
-                {% set is_saved = (q.id in saved_answers) or (saved_text_answers and q.id in saved_text_answers and saved_text_answers.get(q.id)) %}
+                {% set q_saved_ids = saved_answer_ids.get(q.id, []) if saved_answer_ids else [] %}
+                {% set is_saved = (q_saved_ids|length > 0) or (q.id in saved_answers and saved_answers.get(q.id)) or (saved_text_answers and q.id in saved_text_answers and saved_text_answers.get(q.id)) %}
                 <div class="nav-dot {% if is_saved %}answered{% endif %}" id="nav-dot-{{ q.id }}" onclick="scrollToQuestion({{ q.id }})">
                     {{ q.question_number }}
                 </div>
@@ -675,16 +695,41 @@ function selectOption(labelEl, questionId, answerId) {
     if (dot) dot.classList.add('answered');
     
     // AJAX call to auto-save selected answer on the server
-    saveAnswerAJAX(questionId, answerId, null);
+    saveAnswerAJAX(questionId, answerId, null, null);
 }
 
-function saveAnswerAJAX(questionId, selectedAnswerId, answerText) {
+function syncMultiOption(checkboxEl, questionId) {
+    const card = document.getElementById(`q-card-${questionId}`);
+    if (!card || !checkboxEl) return;
+
+    const labelEl = checkboxEl.closest('.option-btn');
+    const iconEl = labelEl ? labelEl.querySelector('.multi-box-icon') : null;
+    if (labelEl) labelEl.classList.toggle('selected', checkboxEl.checked);
+    if (iconEl) {
+        iconEl.className = 'multi-box-icon fa-fw ' + (checkboxEl.checked ? 'fa-solid fa-square-check' : 'fa-regular fa-square');
+        iconEl.style.color = checkboxEl.checked ? 'var(--primary)' : '#94A3B8';
+    }
+
+    const selectedIds = Array.from(card.querySelectorAll(`input[name="question_${questionId}"]:checked`))
+        .map(el => parseInt(el.value))
+        .filter(n => !isNaN(n));
+
+    const dot = document.getElementById(`nav-dot-${questionId}`);
+    if (dot) dot.classList.toggle('answered', selectedIds.length > 0);
+
+    saveAnswerAJAX(questionId, selectedIds.length ? selectedIds[0] : null, null, selectedIds);
+}
+
+function saveAnswerAJAX(questionId, selectedAnswerId, answerText, selectedAnswerIds) {
     const payload = {
         attempt_id: attemptId,
         question_id: questionId,
         selected_answer_id: selectedAnswerId,
         answer_text: answerText
     };
+    if (Array.isArray(selectedAnswerIds)) {
+        payload.selected_answer_ids = selectedAnswerIds;
+    }
     
     fetch('/training/exam/save-answer', {
         method: 'POST',

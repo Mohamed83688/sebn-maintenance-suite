@@ -824,6 +824,8 @@ class ExamManager:
             for q in qs:
                 cur.execute("SELECT * FROM exam_answers WHERE question_id = ?", (q['id'],))
                 q['answers'] = [dict(a) for a in cur.fetchall()]
+                q['correct_count'] = sum(1 for a in q['answers'] if a.get('is_correct') == 1)
+                q['is_multi_answer'] = (q['correct_count'] > 1)
 
                 # Decode available_labels JSON
                 raw_labels = q.get('available_labels')
@@ -887,24 +889,46 @@ class ExamManager:
     def save_exam_answers_setup(self, exam_id: int, correct_answers_map: dict):
         """
         Updates the correct choices in database based on correct_answers_map.
-        correct_answers_map is a dict of question_id -> correct_answer_id.
+        Supports single ID (int/str) or multiple IDs (list/tuple/set/comma-separated str) per question_id.
         """
         with self._get_conn() as conn:
             cur = conn.cursor()
-            
+
             # Fetch all questions for this exam
             cur.execute("SELECT id FROM exam_questions WHERE exam_id = ?", (exam_id,))
             q_ids = [r['id'] for r in cur.fetchall()]
-            
+
             for q_id in q_ids:
                 # Set all answers to incorrect first
                 cur.execute("UPDATE exam_answers SET is_correct = 0 WHERE question_id = ?", (q_id,))
-                
-                # Update the selected correct answer
-                correct_ans_id = correct_answers_map.get(str(q_id)) or correct_answers_map.get(q_id)
-                if correct_ans_id:
-                    cur.execute("UPDATE exam_answers SET is_correct = 1 WHERE question_id = ? AND id = ?", (q_id, correct_ans_id))
-            
+
+                raw_val = correct_answers_map.get(str(q_id))
+                if raw_val is None:
+                    raw_val = correct_answers_map.get(q_id)
+                if raw_val is None:
+                    continue
+
+                if isinstance(raw_val, (list, tuple, set)):
+                    raw_items = list(raw_val)
+                elif isinstance(raw_val, str) and ',' in raw_val:
+                    raw_items = [x.strip() for x in raw_val.split(',')]
+                else:
+                    raw_items = [raw_val]
+
+                valid_ids = []
+                for item in raw_items:
+                    try:
+                        if item is not None and str(item).strip() != '':
+                            valid_ids.append(int(item))
+                    except (TypeError, ValueError):
+                        pass
+
+                for ans_id in set(valid_ids):
+                    cur.execute(
+                        "UPDATE exam_answers SET is_correct = 1 WHERE question_id = ? AND id = ?",
+                        (q_id, ans_id),
+                    )
+
             conn.commit()
             return True
 
@@ -967,7 +991,26 @@ class ExamManager:
         rem = int(total_allowed - elapsed)
         return max(0, rem)
 
-    def save_attempt_answer(self, attempt_id: int, question_id: int, selected_answer_id: int = None, answer_text: str = None):
+    @staticmethod
+    def _parse_selected_answer_ids(selected_answer_id=None, answer_text=None) -> list:
+        """Resolve a list of selected answer IDs from either JSON answer_text or scalar selected_answer_id."""
+        if answer_text is not None:
+            raw = str(answer_text).strip()
+            if raw.startswith("[") and raw.endswith("]"):
+                try:
+                    parsed = json.loads(raw)
+                    if isinstance(parsed, list):
+                        return sorted({int(x) for x in parsed if str(x).strip()})
+                except Exception:
+                    pass
+        if selected_answer_id is not None and str(selected_answer_id).strip() != "":
+            try:
+                return [int(selected_answer_id)]
+            except (TypeError, ValueError):
+                pass
+        return []
+
+    def save_attempt_answer(self, attempt_id: int, question_id: int, selected_answer_id: int = None, answer_text: str = None, selected_answer_ids: list = None):
         with self._get_conn() as conn:
             cur = conn.cursor()
             cur.execute("""
@@ -975,19 +1018,52 @@ class ExamManager:
                 WHERE attempt_id = ? AND question_id = ?
             """, (attempt_id, question_id))
             existing = cur.fetchone()
-            
-            if existing:
-                cur.execute("""
-                    UPDATE exam_attempt_answers 
-                    SET selected_answer_id = coalesce(?, selected_answer_id),
-                        answer_text = coalesce(?, answer_text)
-                    WHERE attempt_id = ? AND question_id = ?
-                """, (selected_answer_id, answer_text, attempt_id, question_id))
+
+            if selected_answer_ids is not None:
+                norm_ids = []
+                for x in selected_answer_ids:
+                    try:
+                        if x is not None and str(x).strip() != "":
+                            norm_ids.append(int(x))
+                    except (TypeError, ValueError):
+                        pass
+                norm_ids = sorted(set(norm_ids))
+                first_id = norm_ids[0] if norm_ids else None
+                ids_json = json.dumps(norm_ids)
+                if existing:
+                    cur.execute("""
+                        UPDATE exam_attempt_answers
+                        SET selected_answer_id = ?, answer_text = ?
+                        WHERE attempt_id = ? AND question_id = ?
+                    """, (first_id, ids_json, attempt_id, question_id))
+                else:
+                    cur.execute("""
+                        INSERT INTO exam_attempt_answers (attempt_id, question_id, selected_answer_id, answer_text)
+                        VALUES (?, ?, ?, ?)
+                    """, (attempt_id, question_id, first_id, ids_json))
+            elif existing:
+                if selected_answer_id is not None:
+                    ids_json = json.dumps([int(selected_answer_id)])
+                    cur.execute("""
+                        UPDATE exam_attempt_answers
+                        SET selected_answer_id = ?, answer_text = ?
+                        WHERE attempt_id = ? AND question_id = ?
+                    """, (int(selected_answer_id), ids_json, attempt_id, question_id))
+                else:
+                    cur.execute("""
+                        UPDATE exam_attempt_answers 
+                        SET selected_answer_id = coalesce(?, selected_answer_id),
+                            answer_text = coalesce(?, answer_text)
+                        WHERE attempt_id = ? AND question_id = ?
+                    """, (selected_answer_id, answer_text, attempt_id, question_id))
             else:
+                stored_text = answer_text
+                if selected_answer_id is not None and stored_text is None:
+                    stored_text = json.dumps([int(selected_answer_id)])
                 cur.execute("""
                     INSERT INTO exam_attempt_answers (attempt_id, question_id, selected_answer_id, answer_text)
                     VALUES (?, ?, ?, ?)
-                """, (attempt_id, question_id, selected_answer_id, answer_text))
+                """, (attempt_id, question_id, selected_answer_id, stored_text))
             conn.commit()
 
     def get_saved_answers_for_attempt(self, attempt_id: int) -> dict:
@@ -995,6 +1071,24 @@ class ExamManager:
             cur = conn.cursor()
             cur.execute("SELECT question_id, selected_answer_id FROM exam_attempt_answers WHERE attempt_id = ?", (attempt_id,))
             return {r['question_id']: r['selected_answer_id'] for r in cur.fetchall()}
+
+    def get_saved_answer_ids_map(self, attempt_id: int) -> dict:
+        """Returns {question_id: [selected_answer_id, ...]} supporting both single and 1+ answer QCMs."""
+        with self._get_conn() as conn:
+            cur = conn.cursor()
+            cur.execute("PRAGMA table_info(exam_attempt_answers)")
+            cols = {r['name'] for r in cur.fetchall()}
+            if 'answer_text' in cols:
+                cur.execute("SELECT question_id, selected_answer_id, answer_text FROM exam_attempt_answers WHERE attempt_id = ?", (attempt_id,))
+                return {
+                    r['question_id']: self._parse_selected_answer_ids(r['selected_answer_id'], r['answer_text'])
+                    for r in cur.fetchall()
+                }
+            cur.execute("SELECT question_id, selected_answer_id FROM exam_attempt_answers WHERE attempt_id = ?", (attempt_id,))
+            return {
+                r['question_id']: self._parse_selected_answer_ids(r['selected_answer_id'], None)
+                for r in cur.fetchall()
+            }
 
     def get_saved_text_answers_for_attempt(self, attempt_id: int) -> dict:
         with self._get_conn() as conn:
@@ -1267,15 +1361,14 @@ class ExamManager:
                     else:
                         incorrect_count += 1
                 else:
-                    selected_ans_id = selected_map.get(q_id)
-                    if not selected_ans_id:
+                    user_ids = set(self._parse_selected_answer_ids(selected_map.get(q_id), text_map.get(q_id)))
+                    if not user_ids:
                         unanswered_count += 1
                         continue
 
-                    # Verify if this answer is correct in database
-                    cur.execute("SELECT is_correct FROM exam_answers WHERE id = ? AND question_id = ?", (selected_ans_id, q_id))
-                    ans_row = cur.fetchone()
-                    if ans_row and ans_row['is_correct'] == 1:
+                    cur.execute("SELECT id FROM exam_answers WHERE question_id = ? AND is_correct = 1", (q_id,))
+                    correct_ids = {int(r['id']) for r in cur.fetchall()}
+                    if correct_ids and user_ids == correct_ids:
                         correct_count += 1
                     else:
                         incorrect_count += 1
@@ -1866,8 +1959,16 @@ class ExamManager:
                 cur.execute("SELECT * FROM exam_answers WHERE question_id = ? ORDER BY id", (q['id'],))
                 answers = [dict(a) for a in cur.fetchall()]
 
-                correct_answer = next((a for a in answers if a['is_correct'] == 1), None)
-                user_answer = next((a for a in answers if a['id'] == user_sel_id), None) if user_sel_id else None
+                correct_answers_list = [a for a in answers if a['is_correct'] == 1]
+                correct_answer = correct_answers_list[0] if correct_answers_list else None
+                correct_ids = {int(a['id']) for a in correct_answers_list}
+                user_sel_ids = (
+                    set(self._parse_selected_answer_ids(user_sel_id, user_text))
+                    if q_type not in ('image_labeling', 'text_input')
+                    else ({int(user_sel_id)} if user_sel_id else set())
+                )
+                user_answers_list = [a for a in answers if a['id'] in user_sel_ids]
+                user_answer = user_answers_list[0] if user_answers_list else None
 
                 is_correct = False
                 if q_type == 'image_labeling':
@@ -1888,8 +1989,8 @@ class ExamManager:
                 elif q_type == 'text_input':
                     is_correct = None  # Manual grading
                 else:
-                    if user_sel_id and correct_answer:
-                        is_correct = (user_sel_id == correct_answer['id'])
+                    if user_sel_ids and correct_ids:
+                        is_correct = (user_sel_ids == correct_ids)
 
                 raw_labels = q.get('available_labels')
                 available_labels = []
@@ -1922,13 +2023,17 @@ class ExamManager:
                     'image': q.get('image'),
                     'answers': answers,
                     'correct_answer': correct_answer,
+                    'correct_answers_list': correct_answers_list,
+                    'correct_answer_ids': sorted(correct_ids),
                     'user_answer': user_answer,
+                    'user_answers_list': user_answers_list,
+                    'user_answer_ids': sorted(user_sel_ids),
                     'user_text': user_text,
                     'user_boxes': user_boxes_parsed,
                     'available_labels': available_labels,
                     'labeling_boxes': labeling_boxes,
                     'is_correct': is_correct,
-                    'answered': bool(user_sel_id or user_text),
+                    'answered': bool(user_sel_ids or (q_type in ('image_labeling', 'text_input') and user_text)),
                 })
             return review
 
