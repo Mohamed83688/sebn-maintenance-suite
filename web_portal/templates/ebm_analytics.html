@@ -180,7 +180,6 @@
 {% endblock %}
 
 {% block extra_js %}
-<script src="{{ url_for('static', filename='vendor/chartjs/chart.umd.min.js') }}"></script>
 <script>
 const KPI_DATA = {
     projects: {{ kpis.projects_breakdown | map(attribute='project') | list | tojson }},

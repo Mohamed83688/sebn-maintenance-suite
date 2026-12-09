@@ -11,16 +11,18 @@
     <title>{% block title %}SEBN-TN Maintenance Management System{% endblock %}</title>
     <meta name="description" content="SEBN-TN — Système Intégré de Maintenance Industrielle et Automobile">
 
-    <!-- Google Fonts: Montserrat (SEBN Corporate) + Inter (Data & Body) -->
-    <link rel="preconnect" href="https://fonts.googleapis.com">
-    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Montserrat:wght@400;500;600;700;800;900&family=JetBrains+Mono:wght@400;500;600;700&display=swap" rel="stylesheet">
-    
-    <!-- Font Awesome 6 (bundled locally for offline/hosted reliability) -->
-    <link rel="stylesheet" href="{{ url_for('static', filename='vendor/fontawesome/css/all.min.css') }}">
-    
-    <!-- Chart.js (bundled locally for offline/hosted reliability) -->
-    <script src="{{ url_for('static', filename='vendor/chartjs/chart.umd.min.js') }}"></script>
+    <!-- Google Fonts (non-blocking so offline/LAN PCs never stall) -->
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Montserrat:wght@400;500;600;700;800;900&family=JetBrains+Mono:wght@400;500;600;700&display=swap" rel="stylesheet" media="print" onload="this.media='all'">
+
+    <!-- Font Awesome 6 (bundled locally with woff2 + ttf for universal browser support) -->
+    <link rel="stylesheet" href="{{ url_for('static', filename='vendor/fontawesome/css/all.min.css') }}?v=6.5.0">
+
+    <!-- Chart.js 3.9.1 UMD (bundled locally, ES6 compatible across older & modern PCs) -->
+    <script src="{{ url_for('static', filename='vendor/chartjs/chart.umd.min.js') }}?v=3.9.1"></script>
+
+    <!-- Offline Twemoji SVG polyfill for consistent Unicode emojis on all OSes -->
+    <script>window.__SEBN_EMOJI_BASE = "{{ url_for('static', filename='vendor/emoji/svg/') }}";</script>
+    <script src="{{ url_for('static', filename='vendor/emoji/twemoji-local.js') }}?v=14" defer></script>
 
     <!-- Tab Lifecycle & Logout Security Guard -->
     <script>
@@ -140,8 +142,8 @@
             --neutral-text:    #475569;
 
             /* Typography */
-            --font-display:    'Montserrat', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
-            --font-body:       'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+            --font-display:    'Montserrat', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif, 'Segoe UI Emoji', 'Apple Color Emoji', 'Noto Color Emoji';
+            --font-body:       'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif, 'Segoe UI Emoji', 'Apple Color Emoji', 'Noto Color Emoji';
             --font-mono:       'JetBrains Mono', monospace;
             --text:            #0F172A;
             --text-sec:        #475569;
@@ -199,6 +201,16 @@
             font-family: var(--font-display);
             color: var(--text);
             letter-spacing: -0.3px;
+        }
+
+        img.sebn-emoji {
+            height: 1.12em;
+            width: 1.12em;
+            margin: 0 0.08em;
+            vertical-align: -0.18em;
+            display: inline-block;
+            border: 0;
+            pointer-events: none;
         }
 
         /* Top Progress Bar */

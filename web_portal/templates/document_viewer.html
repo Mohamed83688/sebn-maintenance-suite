@@ -432,8 +432,8 @@
 
 {% block extra_js %}
 {% if doc.file_type|lower in ['xlsx', 'xls', 'xlsm', 'csv'] %}
-<!-- SheetJS Library for In-Browser Client-Side Excel Parsing -->
-<script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
+<!-- SheetJS Library for In-Browser Client-Side Excel Parsing (bundled locally) -->
+<script src="{{ url_for('static', filename='vendor/xlsx/xlsx.full.min.js') }}?v=0.18.5"></script>
 <script>
 let currentWorkbook = null;
 let currentSheetName = "";

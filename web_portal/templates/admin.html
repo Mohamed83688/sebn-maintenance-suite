@@ -4681,7 +4681,7 @@ function beMouseDown(e) {
     if (_boxEditorMode !== 'draw') return;
 
     // Check if clicking on existing box handle
-    const target = e.target || e.touches?.[0]?.target;
+    const target = e.target || (e.touches && e.touches[0] && e.touches[0].target);
     if (target && target.classList && target.classList.contains('be-box')) return;
 
     const pos = getCanvasRelPos(e);

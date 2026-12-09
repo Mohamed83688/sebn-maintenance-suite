@@ -1,7 +1,14 @@
 import os
 import re
 import sys
+import mimetypes
 import datetime
+
+# Ensure modern font/asset MIME types on Windows & reverse proxies
+mimetypes.add_type('font/woff2', '.woff2')
+mimetypes.add_type('font/ttf', '.ttf')
+mimetypes.add_type('image/svg+xml', '.svg')
+mimetypes.add_type('application/javascript', '.js')
 import time
 import uuid
 import socket

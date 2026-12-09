@@ -6,10 +6,10 @@
     <title>Connexion — SEBN-TN Maintenance System</title>
     <meta name="description" content="SEBN-TN — Système Unifié de Maintenance Industrielle & Automobile">
 
-    <link rel="preconnect" href="https://fonts.googleapis.com">
-    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&family=Montserrat:wght@400;600;700;800;900&display=swap" rel="stylesheet">
-    <link rel="stylesheet" href="{{ url_for('static', filename='vendor/fontawesome/css/all.min.css') }}">
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&family=Montserrat:wght@400;600;700;800;900&display=swap" rel="stylesheet" media="print" onload="this.media='all'">
+    <link rel="stylesheet" href="{{ url_for('static', filename='vendor/fontawesome/css/all.min.css') }}?v=6.5.0">
+    <script>window.__SEBN_EMOJI_BASE = "{{ url_for('static', filename='vendor/emoji/svg/') }}";</script>
+    <script src="{{ url_for('static', filename='vendor/emoji/twemoji-local.js') }}?v=14" defer></script>
 
     <style>
         *, *::before, *::after { margin: 0; padding: 0; box-sizing: border-box; }
@@ -44,6 +44,16 @@
         ───────────────────────────────────────────── */
         html {
             min-height: 100%;
+        }
+
+        img.sebn-emoji {
+            height: 1.12em;
+            width: 1.12em;
+            margin: 0 0.08em;
+            vertical-align: -0.18em;
+            display: inline-block;
+            border: 0;
+            pointer-events: none;
         }
 
         body {

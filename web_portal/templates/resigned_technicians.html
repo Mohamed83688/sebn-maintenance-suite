@@ -518,7 +518,8 @@ function updateMarkSeniorityPreview() {
     const sel = document.getElementById('markTechSelect');
     const box = document.getElementById('markSeniorityBox');
     const txt = document.getElementById('markSeniorityText');
-    const resignDate = document.getElementById('markResignDate')?.value || '';
+    const resignEl = document.getElementById('markResignDate');
+    const resignDate = resignEl ? resignEl.value : '';
     const opt = sel && sel.options[sel.selectedIndex];
     if (!opt || !opt.value) {
         if (box) box.style.display = 'none';
@@ -532,8 +533,10 @@ function updateMarkSeniorityPreview() {
 }
 
 function updateAddSeniorityPreview() {
-    const h = document.getElementById('addHireDate')?.value || '';
-    const r = document.getElementById('addResignDate')?.value || '';
+    const hEl = document.getElementById('addHireDate');
+    const rEl = document.getElementById('addResignDate');
+    const h = hEl ? hEl.value : '';
+    const r = rEl ? rEl.value : '';
     const txt = document.getElementById('addSeniorityText');
     if (txt) {
         txt.textContent = h ? calcSeniorityFr(h, r) : 'Sélectionnez la date de recrutement';
@@ -541,7 +544,8 @@ function updateAddSeniorityPreview() {
 }
 
 function filterResignedClient() {
-    const q = (document.getElementById('resignedSearchInput')?.value || '').toLowerCase().trim();
+    const sEl = document.getElementById('resignedSearchInput');
+    const q = (sEl ? sEl.value : '').toLowerCase().trim();
     const rows = document.querySelectorAll('.resigned-row');
     let visible = 0;
     rows.forEach(tr => {
