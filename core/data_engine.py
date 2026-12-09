@@ -59,6 +59,20 @@ class DataEngine:
         self.all_sheets = []
         self.project_name = ""
 
+    @staticmethod
+    def _parse_week_header_num(val) -> int | None:
+        """Parse a week header cell like 'KW 1', 'KW52', 'S1', 'W12', 'WEEK 3' into 1..53, else None."""
+        if val is None or pd.isna(val):
+            return None
+        s = str(val).strip().upper()
+        if not s or s in ("NAN", "NONE"):
+            return None
+        m = re.match(r"^(?:KW|S|W|WEEK)[\s\._-]*0*(\d{1,2})$", s)
+        if not m:
+            return None
+        wk = int(m.group(1))
+        return wk if 1 <= wk <= 53 else None
+
     def _parse_single_excel(self, file_path):
         """
         Helper to parse a single Excel file with explicit header detection and column mapping.
@@ -154,6 +168,26 @@ class DataEngine:
                     if col_machine is None:
                         col_machine = week_start_col - 1
 
+                    # Map only real week columns from the header row so trailing columns
+                    # (e.g. Responsable, Shift, Chift) are never misread as S53/S54.
+                    week_col_map = []
+                    header_slice = sheet_data.iloc[hdr_row_idx]
+                    for col_idx in range(int(week_start_col), len(header_slice)):
+                        raw_hdr = header_slice.iloc[col_idx] if hasattr(header_slice, "iloc") else header_slice[col_idx]
+                        wk_num = self._parse_week_header_num(raw_hdr)
+                        if wk_num is not None:
+                            week_col_map.append((col_idx, wk_num))
+                        else:
+                            hdr_txt = "" if raw_hdr is None or pd.isna(raw_hdr) else str(raw_hdr).strip()
+                            if hdr_txt and hdr_txt.lower() not in ("nan", "none"):
+                                # Hit non-week metadata column (e.g. 'Responsable', 'Shift')
+                                break
+                            if week_col_map and week_col_map[-1][1] >= 52:
+                                break
+
+                    if not week_col_map:
+                        continue
+
                     # 3. Parse data rows below the header row
                     for r_i in range(hdr_row_idx + 1, len(sheet_data)):
                         row = sheet_data.iloc[r_i]
@@ -190,15 +224,14 @@ class DataEngine:
                         if sap_val.lower() in ('nan', 'none'):
                             sap_val = ""
 
-                        # Extract tasks from week columns
-                        start_c = int(week_start_col)
-                        limit_c = min(start_c + 54, int(len(row)))
-                        for col_idx in range(start_c, limit_c):
+                        # Extract tasks strictly from validated week columns
+                        for col_idx, week_num in week_col_map:
+                            if col_idx >= len(row):
+                                continue
                             val = row[col_idx]
                             cell_val = str(val).strip().upper() if pd.notna(val) else ""
-                            
+
                             if any(x in cell_val for x in ['H', 'M', 'DONE', 'X', 'OK']):
-                                week_num = int(col_idx - start_c + 1)
                                 month_name = self.get_month_from_week(week_num, active_year)
                                 
                                 task_type = "Weekly" if 'H' in cell_val else "Monthly"
