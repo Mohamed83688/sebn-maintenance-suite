@@ -7,11 +7,17 @@
     <meta name="description" content="SEBN-TN — Système Unifié de Maintenance Industrielle & Automobile">
     <script>
     (function() {
-        try {
-            if (localStorage.getItem('sebn_theme') === 'mercedes') {
-                document.documentElement.classList.add('theme-mercedes');
-            }
-        } catch (e) {}
+        var theme = '';
+        try { theme = localStorage.getItem('sebn_theme') || ''; } catch (e) {}
+        if (!theme) {
+            try {
+                var m = document.cookie.match(/(?:^|;\s*)sebn_theme=([^;]+)/);
+                if (m) theme = decodeURIComponent(m[1]);
+            } catch (e) {}
+        }
+        if (theme === 'mercedes') {
+            document.documentElement.classList.add('theme-mercedes');
+        }
     })();
     </script>
 
@@ -227,6 +233,7 @@
             gap: 7px;
             background: rgba(255,255,255,0.08);
             border: 1px solid rgba(255,255,255,0.16);
+            -webkit-backdrop-filter: blur(12px);
             backdrop-filter: blur(12px);
             border-radius: 100px;
             padding: 6px 14px 6px 10px;
@@ -316,6 +323,7 @@
             border: 1px solid rgba(255,255,255,0.1);
             border-radius: 14px;
             padding: 13px 16px;
+            -webkit-backdrop-filter: blur(8px);
             backdrop-filter: blur(8px);
             transition: all 0.25s ease;
             cursor: default;
@@ -1056,8 +1064,14 @@ try {
 function toggleLoginMercedesTheme() {
     var root = document.documentElement;
     var enable = !root.classList.contains('theme-mercedes');
-    root.classList.toggle('theme-mercedes', enable);
-    try { localStorage.setItem('sebn_theme', enable ? 'mercedes' : 'default'); } catch (e) {}
+    if (enable) {
+        root.classList.add('theme-mercedes');
+    } else {
+        root.classList.remove('theme-mercedes');
+    }
+    var val = enable ? 'mercedes' : 'default';
+    try { localStorage.setItem('sebn_theme', val); } catch (e) {}
+    try { document.cookie = 'sebn_theme=' + encodeURIComponent(val) + '; path=/; max-age=31536000; SameSite=Lax'; } catch (e) {}
 }
 
 function togglePwd() {

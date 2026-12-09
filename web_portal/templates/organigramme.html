@@ -938,6 +938,7 @@
     position: fixed;
     top: 0; left: 0; right: 0; bottom: 0;
     background: rgba(15, 23, 42, 0.50);
+    -webkit-backdrop-filter: blur(4px);
     backdrop-filter: blur(4px);
     z-index: 9999;
     display: none;
@@ -2285,10 +2286,16 @@ function openSectionModal() {
     openModal('modal-sections');
 }
 
+function _orgFormDataToObj(form) {
+    var obj = {};
+    new FormData(form).forEach(function(value, key) { obj[key] = value; });
+    return obj;
+}
+
 async function submitAddSection(e) {
     e.preventDefault();
     const form = document.getElementById('form-add-section');
-    const data = Object.fromEntries(new FormData(form).entries());
+    const data = _orgFormDataToObj(form);
     try {
         const res = await fetch('/api/org/sections', {
             method: 'POST',
@@ -2517,7 +2524,7 @@ function onMovePick() {
 async function submitMove(e) {
     e.preventDefault();
     const form = document.getElementById('form-quick-move');
-    const data = Object.fromEntries(new FormData(form).entries());
+    const data = _orgFormDataToObj(form);
 
     try {
         const res = await fetch('/api/org/move', {
