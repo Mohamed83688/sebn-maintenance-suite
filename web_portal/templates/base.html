@@ -11,8 +11,8 @@
     <title>{% block title %}SEBN-TN Maintenance Management System{% endblock %}</title>
     <meta name="description" content="SEBN-TN — Système Intégré de Maintenance Industrielle et Automobile">
 
-    <!-- Google Fonts (non-blocking so offline/LAN PCs never stall) -->
-    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Montserrat:wght@400;500;600;700;800;900&family=JetBrains+Mono:wght@400;500;600;700&display=swap" rel="stylesheet" media="print" onload="this.media='all'">
+    <!-- Offline Typography (Inter, Montserrat, JetBrains Mono bundled locally) -->
+    <link rel="stylesheet" href="{{ url_for('static', filename='vendor/fonts/fonts.css') }}?v=1">
 
     <!-- Font Awesome 6 (bundled locally with woff2 + ttf for universal browser support) -->
     <link rel="stylesheet" href="{{ url_for('static', filename='vendor/fontawesome/css/all.min.css') }}?v=6.5.0">
@@ -899,8 +899,8 @@
             display: flex; align-items: center; gap: 6px;
             padding-top: 10px; border-top: 1px solid var(--border);
         }
-        /* Compact horizontal KPI cards using .kpi-icon + .kpi-data */
-        .kpi-card:has(> .kpi-icon) {
+        /* Compact horizontal KPI cards using .kpi-icon + .kpi-data (universal browser support) */
+        .kpi-card.kpi-card-row {
             flex-direction: row; align-items: center; gap: 16px;
             min-height: 0; padding: 18px 20px;
         }
@@ -1019,7 +1019,7 @@
 
         /* MODAL */
         .modal-overlay {
-            display: none; position: fixed; inset: 0;
+            display: none; position: fixed; top: 0; right: 0; bottom: 0; left: 0;
             background: rgba(15,23,42,0.52); backdrop-filter: blur(6px);
             -webkit-backdrop-filter: blur(6px);
             z-index: 1000; align-items: center; justify-content: center;
@@ -1049,7 +1049,7 @@
 
         /* SIDEBAR OVERLAY */
         .sidebar-overlay {
-            display: none; position: fixed; inset: 0;
+            display: none; position: fixed; top: 0; right: 0; bottom: 0; left: 0;
             background: rgba(15,23,42,0.45); backdrop-filter: blur(4px);
             -webkit-backdrop-filter: blur(4px);
             z-index: 190; cursor: pointer; transition: opacity 0.25s ease;
@@ -1066,13 +1066,18 @@
             .topnav { padding: 0 24px; }
         }
 
+        @media (max-width: 1260px) {
+            .mb-partner-pill span { display: none; }
+            .mb-partner-pill { padding: 4px 8px; }
+        }
+
         @media (max-width: 1200px) {
             :root { --sidebar-w: 224px; }
             .grid-3 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
             .kpi-grid-3 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
             .page-content { padding: 18px 20px; }
             .topnav { padding: 0 20px; height: 62px; }
-            .date-chip span { max-width: 130px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+            .date-chip { display: none; }
         }
 
         @media (max-width: 1024px) {
@@ -1828,6 +1833,18 @@ document.addEventListener('DOMContentLoaded', function() {
     setInterval(function() { pollWebNotifications(true); }, 10000);
 });
 {% endif %}
+</script>
+<script>
+document.addEventListener('DOMContentLoaded', function() {
+    document.querySelectorAll('.kpi-card').forEach(function(card) {
+        for (var i = 0; i < card.children.length; i++) {
+            if (card.children[i].classList && card.children[i].classList.contains('kpi-icon')) {
+                card.classList.add('kpi-card-row');
+                break;
+            }
+        }
+    });
+});
 </script>
 {% block extra_js %}{% endblock %}
 </body>
