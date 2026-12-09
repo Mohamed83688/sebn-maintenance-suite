@@ -669,7 +669,15 @@ class DataEngine:
         }
 
     def reset_task_status(self, sheet_name, raw_idx, task_type="Monthly", file_path=None):
-        """Reverts 'DONE' status back to its original marker."""
+        """Reverts a task's status back to 'Non Validé' (H/M marker) without removing it from the planning."""
+        if isinstance(raw_idx, str):
+            import ast
+            try:
+                raw_idx = ast.literal_eval(raw_idx)
+            except Exception:
+                return False
+        if not isinstance(raw_idx, (tuple, list)) or len(raw_idx) != 2:
+            return False
         target_file = file_path or self.get_source_file_for_task(sheet_name, raw_idx)
         if not target_file or not os.path.exists(target_file):
             return False
@@ -684,12 +692,16 @@ class DataEngine:
                 ws = wb[matched_sheet]
                 row, col = int(raw_idx[0]) + 1, int(raw_idx[1]) + 1
                 # Restore original marker (H for Weekly, M for Monthly)
-                if task_type == "Weekly":
-                    val = "H"
-                else:
-                    val = "M"
+                val = "H" if "weekly" in str(task_type or "").strip().lower() else "M"
                 ws.cell(row=row, column=col).value = val
                 wb.save(target_file)
+                if self.current_df is not None and not self.current_df.empty:
+                    mask = (
+                        self.current_df['Sheet'].astype(str).str.strip().str.lower() == str(sheet_name).strip().lower()
+                    ) & (
+                        self.current_df['Raw_Index'].apply(lambda x: tuple(x) == tuple(raw_idx))
+                    )
+                    self.current_df.loc[mask, 'Status'] = 'INCOMPLÉTÉ'
                 return True
         except Exception as e:
             print(f"Excel reset error: {e}")

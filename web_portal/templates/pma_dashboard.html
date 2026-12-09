@@ -483,8 +483,8 @@
                                     data-week="{{ t.week }}"
                                     data-month="{{ t.month }}"
                                     data-doc-count="{{ t.doc_count or 0 }}"
-                                    title="Supprimer cet enregistrement préventif">
-                                <i class="fa-solid fa-trash"></i>
+                                    title="Annuler la validation et remettre en Non Validé">
+                                <i class="fa-solid fa-rotate-left"></i>
                             </button>
                             {% endif %}
                         </div>
@@ -1536,10 +1536,8 @@ function openPmaDeleteModal(btn) {
     document.getElementById('pma-del-equip').textContent = _pmaDelCtx.equipment + (_pmaDelCtx.machine_name && _pmaDelCtx.machine_name !== _pmaDelCtx.equipment ? ' — ' + _pmaDelCtx.machine_name : '');
     document.getElementById('pma-del-meta').textContent = `${_pmaDelCtx.sheet} | ${_pmaDelCtx.type} | Semaine ${_pmaDelCtx.week} (${_pmaDelCtx.month})`;
     document.getElementById('pma-del-docs-info').textContent = _pmaDelCtx.doc_count > 0
-        ? `${_pmaDelCtx.doc_count} document(s) / fiche(s) préventive(s) seront supprimé(s)`
-        : 'Aucun document attaché — la tâche planifiée sera retirée du planning';
-    const cb = document.getElementById('pma-del-planned-cb');
-    if (cb) cb.checked = true;
+        ? `${_pmaDelCtx.doc_count} document(s) / fiche(s) préventive(s) seront supprimé(s) et la tâche reviendra en Non Validé`
+        : 'Aucun document attaché — la tâche reste dans la liste avec le statut Non Validé';
     document.getElementById('pma-delete-record-modal').classList.add('open');
 }
 function closePmaDeleteModal() {
@@ -1549,9 +1547,7 @@ async function confirmPmaDeleteRecord() {
     if (!_pmaDelCtx) return;
     const btn = document.getElementById('btn-confirm-pma-del');
     btn.disabled = true;
-    btn.innerHTML = '<i class="fa-solid fa-spinner fa-spin"></i> Suppression...';
-    const cb = document.getElementById('pma-del-planned-cb');
-    const deletePlanned = cb ? cb.checked : true;
+    btn.innerHTML = '<i class="fa-solid fa-spinner fa-spin"></i> Réinitialisation...';
     try {
         const res = await fetch('/pma/record/delete', {
             method: 'POST',
@@ -1565,8 +1561,7 @@ async function confirmPmaDeleteRecord() {
                 raw_index: _pmaDelCtx.raw_index,
                 equipment: _pmaDelCtx.equipment,
                 week: _pmaDelCtx.week,
-                type: _pmaDelCtx.type,
-                delete_planned: deletePlanned
+                type: _pmaDelCtx.type
             })
         });
         const data = await res.json();
@@ -1574,14 +1569,14 @@ async function confirmPmaDeleteRecord() {
             closePmaDeleteModal();
             window.location.reload();
         } else {
-            alert('❌ ' + (data.message || 'Impossible de supprimer cet enregistrement.'));
+            alert('❌ ' + (data.message || 'Impossible de remettre cette tâche en Non Validé.'));
             btn.disabled = false;
-            btn.innerHTML = '<i class="fa-solid fa-trash"></i> Confirmer la Suppression';
+            btn.innerHTML = '<i class="fa-solid fa-rotate-left"></i> Remettre en Non Validé';
         }
     } catch (e) {
         alert('❌ Erreur réseau : ' + e);
         btn.disabled = false;
-        btn.innerHTML = '<i class="fa-solid fa-trash"></i> Confirmer la Suppression';
+        btn.innerHTML = '<i class="fa-solid fa-rotate-left"></i> Remettre en Non Validé';
     }
 }
 {% endif %}
@@ -1592,27 +1587,23 @@ async function confirmPmaDeleteRecord() {
     <div class="modal-box" style="max-width:480px;">
         <div class="modal-close" onclick="closePmaDeleteModal()"><i class="fa-solid fa-xmark"></i></div>
         <div style="display:flex; align-items:center; gap:12px; margin-bottom:14px;">
-            <div style="width:42px; height:42px; border-radius:10px; background:#FEF2F2; color:#DC2626; display:flex; align-items:center; justify-content:center; font-size:18px;">
-                <i class="fa-solid fa-triangle-exclamation"></i>
+            <div style="width:42px; height:42px; border-radius:10px; background:#FEF3C7; color:#D97706; display:flex; align-items:center; justify-content:center; font-size:18px;">
+                <i class="fa-solid fa-rotate-left"></i>
             </div>
             <div>
-                <h3 style="font-size:16px; font-weight:800; color:var(--text); margin:0;">Supprimer l'enregistrement préventif ?</h3>
-                <p style="font-size:12px; color:var(--text-sec); margin:2px 0 0;">Seul cet enregistrement ciblé sera affecté. L'historique global reste préservé.</p>
+                <h3 style="font-size:16px; font-weight:800; color:var(--text); margin:0;">Annuler la validation préventive ?</h3>
+                <p style="font-size:12px; color:var(--text-sec); margin:2px 0 0;">La tâche reste dans la liste du planning et revient au statut Non Validé.</p>
             </div>
         </div>
-        <div style="background:#F8FAFC; border:1px solid var(--border); border-radius:8px; padding:12px 14px; margin-bottom:14px; font-size:12.5px;">
+        <div style="background:#F8FAFC; border:1px solid var(--border); border-radius:8px; padding:12px 14px; margin-bottom:16px; font-size:12.5px;">
             <div><strong>Équipement :</strong> <span id="pma-del-equip" style="font-family:monospace; color:var(--primary);"></span></div>
             <div style="margin-top:4px;"><strong>Tâche :</strong> <span id="pma-del-meta"></span></div>
             <div style="margin-top:4px; color:#B45309;"><strong>Impact :</strong> <span id="pma-del-docs-info"></span></div>
         </div>
-        <label style="display:flex; align-items:center; gap:8px; font-size:12px; color:var(--text); margin-bottom:18px; cursor:pointer;">
-            <input type="checkbox" id="pma-del-planned-cb" checked style="accent-color:var(--primary); width:15px; height:15px;">
-            Effacer également la cellule planifiée dans le planning Excel (sinon réinitialiser à Non Validé)
-        </label>
         <div style="display:flex; gap:10px; justify-content:flex-end;">
             <button type="button" class="btn btn-secondary" onclick="closePmaDeleteModal()">Annuler</button>
             <button type="button" class="btn btn-danger" id="btn-confirm-pma-del" onclick="confirmPmaDeleteRecord()">
-                <i class="fa-solid fa-trash"></i> Confirmer la Suppression
+                <i class="fa-solid fa-rotate-left"></i> Remettre en Non Validé
             </button>
         </div>
     </div>

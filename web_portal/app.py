@@ -5358,13 +5358,89 @@ def reset_task():
     return jsonify({"status": "error", "message": "Impossible de réinitialiser la tâche."}), 400
 
 
+def _parse_pma_raw_index(raw_index):
+    import ast
+    if isinstance(raw_index, (tuple, list)) and len(raw_index) == 2:
+        return (int(raw_index[0]), int(raw_index[1]))
+    if isinstance(raw_index, str) and raw_index.strip():
+        try:
+            parsed = ast.literal_eval(raw_index.strip())
+            if isinstance(parsed, (tuple, list)) and len(parsed) == 2:
+                return (int(parsed[0]), int(parsed[1]))
+        except Exception:
+            pass
+    return None
+
+
+def _resolve_pma_task_coords(eng, sheet, raw_index, equipment, week, task_type):
+    parsed = _parse_pma_raw_index(raw_index)
+    if parsed is not None:
+        return sheet, parsed, task_type
+    df = getattr(eng, 'current_df', None)
+    if df is None or df.empty:
+        return sheet, None, task_type
+    eq_l = str(equipment or '').strip().lower()
+    wk_l = str(week or '').strip().lower()
+    sh_l = str(sheet or '').strip().lower()
+    tp_l = str(task_type or '').strip().lower()
+    for _, row in df.iterrows():
+        r_eq = str(row.get('Equipment', '') or '').strip().lower()
+        r_wk = str(row.get('Week', '') or '').strip().lower()
+        r_sh = str(row.get('Sheet', '') or '').strip().lower()
+        r_tp = str(row.get('Type', '') or '').strip().lower()
+        if eq_l and r_eq != eq_l:
+            continue
+        if wk_l and r_wk != wk_l:
+            continue
+        if sh_l and r_sh != sh_l:
+            continue
+        if tp_l and r_tp and r_tp != tp_l:
+            continue
+        ri = _parse_pma_raw_index(row.get('Raw_Index'))
+        if ri is not None:
+            return str(row.get('Sheet', sheet) or sheet), ri, str(row.get('Type', task_type) or task_type or 'Monthly')
+    return sheet, None, task_type
+
+
+def _revert_pma_task_to_non_validated(sheet, raw_index, equipment, week, task_type):
+    """Revert a preventive task to Non Validé (H/M) in Excel while keeping it in the planning list."""
+    eng = get_pma_engine()
+    res_sheet, parsed_ri, res_type = _resolve_pma_task_coords(eng, sheet, raw_index, equipment, week, task_type)
+    if res_sheet and parsed_ri is not None:
+        if eng.reset_task_status(res_sheet, parsed_ri, res_type or 'Monthly'):
+            invalidate_pma_cache()
+            return True
+    return False
+
+
+def _delete_linked_exec_for_doc(doc_dict):
+    """Delete checklist execution linked to a preventive document (including synced PDFs)."""
+    deleted = 0
+    if not doc_dict:
+        return 0
+    exec_ids = set()
+    if doc_dict.get('checklist_exec_id'):
+        try:
+            exec_ids.add(int(doc_dict['checklist_exec_id']))
+        except Exception:
+            pass
+    stored = str(doc_dict.get('stored_filename', '') or '')
+    m = re.search(r'_exec(\d+)\.pdf$', stored, re.IGNORECASE)
+    if m:
+        exec_ids.add(int(m.group(1)))
+    for eid in exec_ids:
+        if checklist_mgr.delete_execution(eid):
+            deleted += 1
+    return deleted
+
+
 @app.route('/pma/record/delete', methods=['POST'])
 @admin_required
 def delete_pma_record():
     """
-    Admin / Owner only: delete a preventive record cleanly (associated preventive documents,
-    linked checklist execution for that specific task, and revert/clear the Excel cell).
-    Preserves all other machines, tasks, and historical records.
+    Admin / Owner only: cancel/remove a preventive validation (associated documents and
+    linked checklist execution) and revert the scheduled Excel cell back to Non Validé (H/M)
+    so the task stays in the preventive list.
     """
     data           = request.get_json() or {}
     sheet          = str(data.get('sheet', '') or '').strip()
@@ -5372,22 +5448,12 @@ def delete_pma_record():
     equipment      = str(data.get('equipment', '') or '').strip()
     week           = str(data.get('week', '') or '').strip()
     task_type      = str(data.get('type', data.get('task_type', '')) or '').strip()
-    delete_planned = bool(data.get('delete_planned', True))
 
     if not sheet and not equipment:
         return jsonify({"status": "error", "success": False, "message": "Identifiant de tâche préventive manquant."}), 400
 
-    import ast
-    parsed_ri = raw_index
-    if isinstance(raw_index, str) and raw_index.strip():
-        try:
-            parsed_ri = ast.literal_eval(raw_index)
-        except Exception:
-            parsed_ri = raw_index
-
     deleted_docs = 0
     deleted_execs = 0
-    excel_updated = False
 
     try:
         doc_map = prev_doc_mgr.get_all_documents_map()
@@ -5397,7 +5463,6 @@ def delete_pma_record():
         k_sheet_equip = f"{sheet.lower()}__{equipment.lower()}__{week.lower()}"
 
         seen_doc_ids = set()
-        seen_exec_ids = set()
         for key in [k_full, k_simple, k_equip_week, k_sheet_equip]:
             for d in doc_map.get(key, []):
                 # Guard: never delete documents from a different task_type or different sheet
@@ -5407,21 +5472,30 @@ def delete_pma_record():
                 d_id = d.get('id')
                 if d_id and d_id not in seen_doc_ids:
                     seen_doc_ids.add(d_id)
-                    exec_id = d.get('checklist_exec_id')
-                    if exec_id and exec_id not in seen_exec_ids:
-                        seen_exec_ids.add(exec_id)
-                        if checklist_mgr.delete_execution(int(exec_id)):
-                            deleted_execs += 1
+                    deleted_execs += _delete_linked_exec_for_doc(d)
                     ok_del, _ = prev_doc_mgr.delete_document(int(d_id))
                     if ok_del:
                         deleted_docs += 1
 
-        eng = get_pma_engine()
-        if sheet and parsed_ri not in (None, ''):
-            if delete_planned:
-                excel_updated = bool(eng.delete_planned_task_cell(sheet, parsed_ri))
-            else:
-                excel_updated = bool(eng.reset_task_status(sheet, parsed_ri, task_type or 'Monthly'))
+        # Also clean up any matching checklist executions so sync_checklist_executions doesn't re-create them
+        if equipment and week:
+            with checklist_mgr._get_conn() as _conn:
+                _cur = _conn.cursor()
+                if sheet:
+                    _cur.execute(
+                        "DELETE FROM checklist_executions WHERE lower(trim(equipment)) = ? AND lower(trim(week)) = ? AND lower(trim(sheet)) = ?",
+                        (equipment.lower(), week.lower(), sheet.lower())
+                    )
+                else:
+                    _cur.execute(
+                        "DELETE FROM checklist_executions WHERE lower(trim(equipment)) = ? AND lower(trim(week)) = ?",
+                        (equipment.lower(), week.lower())
+                    )
+                deleted_execs += _cur.rowcount or 0
+                _conn.commit()
+
+        # Always reset the Excel cell back to Non Validé (H/M) instead of deleting the planned task
+        excel_updated = _revert_pma_task_to_non_validated(sheet, raw_index, equipment, week, task_type)
 
         if excel_updated or deleted_docs > 0 or deleted_execs > 0:
             invalidate_pma_cache()
@@ -5433,13 +5507,13 @@ def delete_pma_record():
                 "deleted_executions": deleted_execs,
                 "excel_updated": excel_updated,
                 "stats": new_stats,
-                "message": "Enregistrement préventif supprimé avec succès."
+                "message": "Tâche remise en Non Validé dans la liste préventive."
             })
 
         return jsonify({
             "status": "error",
             "success": False,
-            "message": "Aucun enregistrement ou cellule correspondante trouvée à supprimer."
+            "message": "Aucune validation ou tâche correspondante trouvée à réinitialiser."
         }), 404
     except Exception as e:
         logger.error(f"delete_pma_record error: {e}")
@@ -5724,10 +5798,31 @@ def pma_document_reject(doc_id: int):
 @app.route('/pma/document/delete/<int:doc_id>', methods=['POST'])
 @admin_required
 def pma_document_delete(doc_id: int):
-    """Delete an uploaded document."""
+    """Delete an uploaded document and revert the preventive task back to Non Validé if no validated doc remains."""
+    doc = prev_doc_mgr.get_document_by_id(doc_id)
+    if not doc:
+        return jsonify({'success': False, 'message': 'Document introuvable.'}), 404
+
+    _delete_linked_exec_for_doc(doc)
     ok, msg = prev_doc_mgr.delete_document(doc_id)
     if not ok:
         return jsonify({'success': False, 'message': msg}), 400
+
+    # Revert task back to Non Validé unless another VALIDATED doc remains on that exact task
+    doc_map = prev_doc_mgr.get_all_documents_map()
+    remaining_validated = False
+    for key in [
+        prev_doc_mgr.build_task_key(doc.get('sheet', ''), doc.get('raw_index', ''), doc.get('equipment', ''), doc.get('week', ''), doc.get('task_type', '')),
+        f"{str(doc.get('sheet', '')).lower()}__{str(doc.get('equipment', '')).lower()}__{str(doc.get('week', '')).lower()}",
+    ]:
+        if any(d.get('validation_status') == 'VALIDATED' for d in doc_map.get(key, [])):
+            remaining_validated = True
+            break
+    if not remaining_validated:
+        _revert_pma_task_to_non_validated(
+            doc.get('sheet', ''), doc.get('raw_index', ''), doc.get('equipment', ''),
+            doc.get('week', ''), doc.get('task_type', '')
+        )
 
     return jsonify({'success': True, 'message': msg})
 
@@ -6018,14 +6113,38 @@ def checklist_download(exec_id: int):
 # PMA CHECKLIST EXECUTION DELETE (ADMIN)
 # =============================================================
 
+def _cleanup_exec_and_revert_task(exec_ids: list[int]):
+    """Remove synced checklist PDFs and revert affected Excel tasks back to Non Validé."""
+    if not exec_ids:
+        return
+    with checklist_mgr._get_conn() as conn:
+        cur = conn.cursor()
+        placeholders = ",".join("?" for _ in exec_ids)
+        cur.execute(f"SELECT id, sheet, week, equipment, task_type FROM checklist_executions WHERE id IN ({placeholders})", exec_ids)
+        rows = [dict(r) for r in cur.fetchall()]
+    for r in rows:
+        eid = r["id"]
+        with prev_doc_mgr._get_conn() as pconn:
+            pcur = pconn.cursor()
+            pcur.execute("SELECT id FROM preventive_documents WHERE stored_filename LIKE ?", (f"%_exec{eid}.pdf",))
+            doc_ids = [dr[0] for dr in pcur.fetchall()]
+        for did in doc_ids:
+            prev_doc_mgr.delete_document(int(did))
+        _revert_pma_task_to_non_validated(
+            r.get("sheet", ""), "", r.get("equipment", ""), r.get("week", ""), r.get("task_type", "")
+        )
+
+
 @app.route('/pma/checklist/delete/<int:exec_id>', methods=['POST'])
 @admin_required
 def checklist_delete(exec_id):
-    """Admin: permanently delete a single checklist execution record."""
+    """Admin: delete a checklist execution and return its task to Non Validé."""
     try:
+        _cleanup_exec_and_revert_task([exec_id])
         ok = checklist_mgr.delete_execution(exec_id)
         if ok:
-            return jsonify({"status": "success", "message": "Exécution supprimée."})
+            invalidate_pma_cache()
+            return jsonify({"status": "success", "message": "Validation supprimée — tâche remise en Non Validé."})
         else:
             return jsonify({"status": "error", "message": "Enregistrement introuvable."}), 404
     except Exception as e:
@@ -6036,16 +6155,18 @@ def checklist_delete(exec_id):
 @app.route('/pma/checklist/delete-bulk', methods=['POST'])
 @admin_required
 def checklist_delete_bulk():
-    """Admin: permanently delete multiple checklist execution records."""
+    """Admin: delete multiple checklist executions and return their tasks to Non Validé."""
     data = request.get_json() or {}
     ids = data.get('ids', [])
     if not ids:
         return jsonify({"status": "error", "message": "Aucun identifiant fourni."}), 400
     try:
         ids = [int(i) for i in ids]
+        _cleanup_exec_and_revert_task(ids)
         count = checklist_mgr.delete_executions_bulk(ids)
+        invalidate_pma_cache()
         return jsonify({"status": "success", "deleted": count,
-                        "message": f"{count} exécution(s) supprimée(s)."})
+                        "message": f"{count} exécution(s) supprimée(s) — tâches remises en Non Validé."})
     except Exception as e:
         logger.error(f"checklist_delete_bulk error: {e}")
         return jsonify({"status": "error", "message": str(e)}), 500
