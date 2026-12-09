@@ -571,6 +571,89 @@
             font-size: 11px; font-weight: 700; letter-spacing: 0.5px; flex-shrink: 0;
         }
 
+        /* ── MERCEDES-BENZ CLIENT PARTNER EFFECTS ── */
+        @keyframes mbSheenSweep {
+            0%   { transform: translateX(-160%) skewX(-22deg); }
+            55%  { transform: translateX(260%) skewX(-22deg); }
+            100% { transform: translateX(260%) skewX(-22deg); }
+        }
+        @keyframes mbAmbientGlow {
+            0%, 100% { background-position: 0% 50%; opacity: 0.72; }
+            50%      { background-position: 100% 50%; opacity: 1; }
+        }
+        .topnav::after {
+            content: '';
+            position: absolute;
+            left: 0; right: 0; bottom: -1px;
+            height: 2px;
+            background: linear-gradient(90deg, transparent 0%, rgba(148,163,184,0.45) 22%, rgba(46,0,139,0.55) 50%, rgba(110,193,228,0.65) 75%, transparent 100%);
+            background-size: 200% 100%;
+            animation: mbAmbientGlow 6s ease-in-out infinite;
+            pointer-events: none;
+        }
+        .mb-partner-pill {
+            display: inline-flex;
+            align-items: center;
+            gap: 8px;
+            padding: 4px 12px 4px 6px;
+            border-radius: 999px;
+            background: linear-gradient(135deg, #0F172A 0%, #1E293B 58%, #334155 100%);
+            border: 1px solid rgba(203, 213, 225, 0.55);
+            box-shadow: 0 2px 10px rgba(15, 23, 42, 0.16), inset 0 1px 0 rgba(255,255,255,0.22);
+            color: #F8FAFC;
+            font-family: var(--font-display);
+            font-size: 10.5px;
+            font-weight: 800;
+            letter-spacing: 0.75px;
+            text-transform: uppercase;
+            position: relative;
+            overflow: hidden;
+            flex-shrink: 0;
+            user-select: none;
+        }
+        .mb-partner-pill::after {
+            content: '';
+            position: absolute;
+            top: 0; bottom: 0; left: 0;
+            width: 38%;
+            background: linear-gradient(90deg, transparent, rgba(255,255,255,0.28), transparent);
+            animation: mbSheenSweep 4.8s ease-in-out infinite;
+            pointer-events: none;
+        }
+        .mb-partner-star {
+            width: 22px;
+            height: 22px;
+            object-fit: contain;
+            display: block;
+            filter: drop-shadow(0 0 4px rgba(226, 232, 240, 0.55));
+            flex-shrink: 0;
+        }
+        .mb-sidebar-strip {
+            display: flex;
+            align-items: center;
+            gap: 9px;
+            padding: 8px 10px;
+            margin-bottom: 10px;
+            border-radius: 10px;
+            background: linear-gradient(135deg, #0F172A 0%, #1E293B 100%);
+            border: 1px solid rgba(148, 163, 184, 0.35);
+            color: #F1F5F9;
+            position: relative;
+            overflow: hidden;
+            box-shadow: 0 2px 8px rgba(15, 23, 42, 0.12);
+        }
+        .mb-sidebar-strip::after {
+            content: '';
+            position: absolute;
+            top: 0; bottom: 0; left: 0;
+            width: 40%;
+            background: linear-gradient(90deg, transparent, rgba(255,255,255,0.18), transparent);
+            animation: mbSheenSweep 5.5s ease-in-out infinite;
+            pointer-events: none;
+        }
+        .sidebar.collapsed .mb-sidebar-text { display: none; }
+        .sidebar.collapsed .mb-sidebar-strip { justify-content: center; padding: 7px; }
+
         /* PAGE CONTENT CONTAINER */
         .page-content {
             flex: 1 1 auto; padding: 26px 30px;
@@ -1018,7 +1101,7 @@
             }
             .sidebar.open { transform: translateX(0); }
             .main-content { margin-left: 0 !important; width: 100% !important; max-width: 100% !important; }
-            .date-chip, .plant-badge { display: none; }
+            .date-chip, .plant-badge, .mb-partner-pill { display: none; }
             .page-content { padding: 16px 14px; }
             .topnav { padding: 0 14px; height: 58px; }
             .grid-2, .grid-3, .grid-4 { grid-template-columns: 1fr !important; }
@@ -1237,6 +1320,13 @@
         </nav>
 
         <div class="sidebar-footer">
+            <div class="mb-sidebar-strip" title="Client Usine SEBN-TN : Mercedes-Benz">
+                <img src="{{ url_for('static', filename='vendor/brand/mercedes-star.gif') }}?v=1" alt="Mercedes-Benz" class="mb-partner-star" style="width:24px; height:24px;">
+                <div class="mb-sidebar-text" style="min-width:0; line-height:1.15;">
+                    <div style="font-size:9px; font-weight:700; letter-spacing:0.8px; color:#94A3B8; text-transform:uppercase;">Client Constructeur</div>
+                    <div style="font-family:var(--font-display); font-size:11px; font-weight:800; letter-spacing:0.5px; color:#F8FAFC; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">MERCEDES-BENZ</div>
+                </div>
+            </div>
             <div class="user-card">
                 <div class="user-avatar" style="{% if session.get('role') == 'OWNER' %}background:#F5F3FF; color:#7C3AED; border:1px solid #DDD6FE; font-weight:800;{% endif %}">
                     {% if session.get('role') == 'OWNER' %}
@@ -1277,6 +1367,10 @@
                 </div>
             </div>
             <div class="topnav-right">
+                <div class="mb-partner-pill" title="Client Partenaire : Mercedes-Benz AG">
+                    <img src="{{ url_for('static', filename='vendor/brand/mercedes-star.gif') }}?v=1" alt="Mercedes-Benz" class="mb-partner-star">
+                    <span>Mercedes-Benz</span>
+                </div>
                 <div class="plant-badge">
                     <i class="fa-solid fa-location-dot"></i> SEBN-TN
                 </div>
