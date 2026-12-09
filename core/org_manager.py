@@ -992,6 +992,7 @@ class OrgChartManager:
         notes: str = "",
         full_name: Optional[str] = None,
         matricule: Optional[str] = None,
+        photo: Optional[str] = None,
         changed_by: str = "Admin"
     ) -> Tuple[bool, str, Optional[int]]:
         """
@@ -1082,7 +1083,7 @@ class OrgChartManager:
                     VALUES (?, ?, ?, 'NOUVELLE_AFFECTATION', ?, ?, ?, ?, ?, ?)
                 """, (asgn_id, user_id, matricule, position_level, job_title, shift, parent_id, "Ajout a l'organigramme", changed_by))
 
-            # Sync name, matricule, hire_date and shift into users table
+            # Sync name, matricule, hire_date, shift and photo into users table
             user_updates = ["name = ?", "matricule = ?"]
             user_params = [full_name, matricule]
             if hire_date:
@@ -1091,6 +1092,9 @@ class OrgChartManager:
             if shift and shift in ("A", "B", "C"):
                 user_updates.append("shift = ?")
                 user_params.append(shift)
+            if photo and str(photo).strip():
+                user_updates.append("photo = ?")
+                user_params.append(str(photo).strip())
 
             user_params.append(user_id)
             cur.execute(f"UPDATE users SET {', '.join(user_updates)} WHERE id = ?", user_params)
@@ -1115,6 +1119,8 @@ class OrgChartManager:
         notes: str = "",
         full_name: Optional[str] = None,
         matricule: Optional[str] = None,
+        photo: Optional[str] = None,
+        remove_photo: bool = False,
         changed_by: str = "Admin"
     ) -> Tuple[bool, str]:
         """
@@ -1212,6 +1218,11 @@ class OrgChartManager:
             if shift and shift in ("A", "B", "C"):
                 user_updates.append("shift = ?")
                 user_params.append(shift)
+            if remove_photo:
+                user_updates.append("photo = NULL")
+            elif photo and str(photo).strip():
+                user_updates.append("photo = ?")
+                user_params.append(str(photo).strip())
 
             if user_updates and user_id:
                 user_params.append(user_id)

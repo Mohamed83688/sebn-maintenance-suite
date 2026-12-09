@@ -1969,10 +1969,13 @@ def tech_card_update_info(user_id: int):
 @app.route('/training/static-photo/<filename>')
 @login_required
 def static_photo_download(filename):
-    photo_path = os.path.join(pma_config.active_base, "Technicians", "photos", filename)
+    safe_name = os.path.basename(str(filename or '').strip())
+    if not safe_name:
+        return '', 404
+    photo_path = os.path.join(pma_config.active_base, "Technicians", "photos", safe_name)
     if os.path.exists(photo_path):
         return send_file(photo_path)
-    return redirect(url_for('static', filename='placeholder.png'))
+    return '', 404
 
 
 @app.route('/training/card/print/<int:user_id>')
@@ -3740,6 +3743,21 @@ def api_org_unassigned():
     return jsonify({'unassigned_users': users})
 
 
+def _save_org_photo_file(file_storage, matricule_hint: str = "emp") -> Optional[str]:
+    """Validate and save an uploaded profile picture into Technicians/photos."""
+    if not file_storage or not getattr(file_storage, 'filename', ''):
+        return None
+    ext = os.path.splitext(file_storage.filename)[1].lower()
+    if ext not in ('.png', '.jpg', '.jpeg', '.webp', '.gif'):
+        return None
+    safe_mat = re.sub(r'[^A-Za-z0-9_-]', '_', str(matricule_hint or 'emp')).strip('_') or 'emp'
+    photo_dir = os.path.join(pma_config.active_base, "Technicians", "photos")
+    os.makedirs(photo_dir, exist_ok=True)
+    filename = f"org_{safe_mat}_{int(time.time())}_{uuid.uuid4().hex[:6]}{ext}"
+    file_storage.save(os.path.join(photo_dir, filename))
+    return filename
+
+
 @app.route('/api/org/assign', methods=['POST'])
 @admin_required
 def api_org_assign():
@@ -3784,6 +3802,8 @@ def api_org_assign():
     if not job_title:
         return jsonify({'success': False, 'message': 'L\'intitulé du poste est obligatoire.'}), 400
 
+    photo_filename = _save_org_photo_file(request.files.get('photo_file'), matricule or full_name or 'emp')
+
     ok, msg, asgn_id = org_mgr.assign_employee(
         user_id=user_id,
         position_level=pos_level,
@@ -3796,12 +3816,13 @@ def api_org_assign():
         notes=notes,
         full_name=full_name,
         matricule=matricule,
+        photo=photo_filename,
         changed_by=changed_by
     )
 
     if ok:
         flash(msg, "success")
-        return jsonify({'success': True, 'message': msg, 'assignment_id': asgn_id})
+        return jsonify({'success': True, 'message': msg, 'assignment_id': asgn_id, 'photo': photo_filename})
     return jsonify({'success': False, 'message': msg}), 400
 
 
@@ -3848,6 +3869,9 @@ def api_org_update():
     if not job_title:
         return jsonify({'success': False, 'message': 'L\'intitulé du poste est obligatoire.'}), 400
 
+    photo_filename = _save_org_photo_file(request.files.get('photo_file'), matricule or full_name or str(asgn_id))
+    remove_photo = str(data.get('remove_photo', '')).strip().lower() in ('1', 'true', 'yes', 'on')
+
     ok, msg = org_mgr.update_assignment(
         assignment_id=asgn_id,
         position_level=pos_level,
@@ -3860,12 +3884,14 @@ def api_org_update():
         notes=notes,
         full_name=full_name,
         matricule=matricule,
+        photo=photo_filename,
+        remove_photo=remove_photo,
         changed_by=changed_by
     )
 
     if ok:
         flash(msg, "success")
-        return jsonify({'success': True, 'message': msg})
+        return jsonify({'success': True, 'message': msg, 'photo': photo_filename})
     return jsonify({'success': False, 'message': msg}), 400
 
 

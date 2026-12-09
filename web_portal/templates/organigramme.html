@@ -1726,14 +1726,30 @@
             <div class="modal-title"><i class="fa-solid fa-user-plus" style="color:var(--primary);"></i> Affecter / Ajouter un Employé</div>
             <div class="modal-close" onclick="closeModal('modal-assign')"><i class="fa-solid fa-xmark"></i></div>
         </div>
-        <form id="form-assign-emp" onsubmit="submitAssign(event)">
+        <form id="form-assign-emp" onsubmit="submitAssign(event)" enctype="multipart/form-data">
             <div class="modal-body">
+                <div style="display:flex; align-items:center; gap:14px; padding:12px 14px; background:#F8FAFC; border:1px solid var(--border); border-radius:12px; margin-bottom:14px;">
+                    <div class="org-emp-avatar av-a" id="assign-photo-preview" style="width:54px; height:54px; font-size:17px; flex-shrink:0;">
+                        <i class="fa-solid fa-user"></i>
+                    </div>
+                    <div style="flex:1; min-width:0;">
+                        <div style="font-weight:700; font-size:12.5px; color:var(--text); margin-bottom:4px;">Photo de Profil (Optionnel)</div>
+                        <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
+                            <label class="btn btn-secondary btn-sm" style="margin:0; cursor:pointer; font-size:11.5px;">
+                                <i class="fa-solid fa-camera"></i> Choisir une image
+                                <input type="file" name="photo_file" id="assign-photo-file" accept="image/png,image/jpeg,image/webp,image/gif" style="display:none;" onchange="previewOrgPhoto(this, 'assign-photo-preview')">
+                            </label>
+                            <button type="button" class="btn btn-sm" onclick="clearOrgPhoto('assign-photo-file', 'assign-photo-preview')" style="background:#fff; border:1px solid var(--border); color:var(--text-sec); font-size:11px;">Effacer</button>
+                            <span style="font-size:10.5px; color:var(--text-dim);">PNG, JPG, WEBP</span>
+                        </div>
+                    </div>
+                </div>
                 <div class="form-group">
                     <label class="form-label" style="font-weight:700;">Compte Existant ou Saisie Directe</label>
                     <select class="form-control" name="user_id" id="assign-user-id" onchange="onAssignUserPick()">
                         <option value="">-- Choisir un compte OU saisir manuellement ci-dessous --</option>
                         {% for u in unassigned %}
-                            <option value="{{ u.id }}" data-name="{{ u.name }}" data-shift="{{ u.shift or 'A' }}" data-mat="{{ u.matricule }}" data-hire="{{ u.hire_date or '' }}">
+                            <option value="{{ u.id }}" data-name="{{ u.name }}" data-shift="{{ u.shift or 'A' }}" data-mat="{{ u.matricule }}" data-hire="{{ u.hire_date or '' }}" data-photo="{{ u.photo or '' }}">
                                 {{ u.name }} ({{ u.matricule }}) — Rôle: {{ u.role }}
                             </option>
                         {% endfor %}
@@ -1828,9 +1844,25 @@
             <div class="modal-title"><i class="fa-solid fa-pen-to-square" style="color:var(--primary);"></i> Modifier l'Employé &amp; l'Affectation</div>
             <div class="modal-close" onclick="closeModal('modal-edit')"><i class="fa-solid fa-xmark"></i></div>
         </div>
-        <form id="form-edit-emp" onsubmit="submitEdit(event)">
+        <form id="form-edit-emp" onsubmit="submitEdit(event)" enctype="multipart/form-data">
             <input type="hidden" name="assignment_id" id="edit-asgn-id">
+            <input type="hidden" name="remove_photo" id="edit-remove-photo" value="0">
             <div class="modal-body">
+                <div style="display:flex; align-items:center; gap:14px; padding:12px 14px; background:#F8FAFC; border:1px solid var(--border); border-radius:12px; margin-bottom:14px;">
+                    <div class="org-emp-avatar av-a" id="edit-photo-preview" style="width:54px; height:54px; font-size:17px; flex-shrink:0;">--</div>
+                    <div style="flex:1; min-width:0;">
+                        <div style="font-weight:700; font-size:12.5px; color:var(--text); margin-bottom:4px;">Photo de Profil</div>
+                        <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
+                            <label class="btn btn-secondary btn-sm" style="margin:0; cursor:pointer; font-size:11.5px;">
+                                <i class="fa-solid fa-camera"></i> Changer / Ajouter photo
+                                <input type="file" name="photo_file" id="edit-photo-file" accept="image/png,image/jpeg,image/webp,image/gif" style="display:none;" onchange="document.getElementById('edit-remove-photo').value='0'; previewOrgPhoto(this, 'edit-photo-preview')">
+                            </label>
+                            <button type="button" id="edit-remove-photo-btn" class="btn btn-sm" onclick="markRemoveOrgPhoto()" style="background:#FEF2F2; border:1px solid #FECACA; color:#DC2626; font-size:11px; display:none;">
+                                <i class="fa-solid fa-trash-can"></i> Retirer
+                            </button>
+                        </div>
+                    </div>
+                </div>
                 <div class="grid-2">
                     <div class="form-group">
                         <label class="form-label" style="font-weight:700;">Nom &amp; Prénom de l'Employé <span style="color:var(--danger);">*</span></label>
@@ -2229,10 +2261,12 @@ function calcSeniorityLive(inputId, targetId) {
 }
 
 function openAssignModal() {
+    clearOrgPhoto('assign-photo-file', 'assign-photo-preview');
     openModal('modal-assign');
 }
 
 function openAssignModalFor(sectionCode, shiftVal, parentId, teamName) {
+    clearOrgPhoto('assign-photo-file', 'assign-photo-preview');
     const lvlEl = document.getElementById('assign-level');
     const shiftEl = document.getElementById('assign-shift');
     const parentEl = document.getElementById('assign-parent');
@@ -2287,6 +2321,55 @@ async function deleteOrgSection(secId, secLabel) {
     }
 }
 
+function resolveOrgPhotoUrl(photoVal) {
+    if (!photoVal) return '';
+    if (photoVal.startsWith('/') || photoVal.startsWith('http')) return photoVal;
+    return '/training/static-photo/' + encodeURIComponent(photoVal);
+}
+
+function setAvatarPreview(elId, photoVal, fullName) {
+    const box = document.getElementById(elId);
+    if (!box) return;
+    const initials = fullName ? fullName.trim().substring(0, 2).toUpperCase() : '--';
+    const url = resolveOrgPhotoUrl(photoVal);
+    if (url) {
+        box.innerHTML = `<img src="${url}" alt="" style="width:100%; height:100%; object-fit:cover; border-radius:inherit;" onerror="this.parentElement.textContent='${initials.replace(/'/g, '')}'">`;
+    } else {
+        box.textContent = initials || '--';
+    }
+}
+
+function previewOrgPhoto(input, previewElId) {
+    const file = input && input.files && input.files[0];
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = function(ev) {
+        const box = document.getElementById(previewElId);
+        if (box && ev.target && ev.target.result) {
+            box.innerHTML = `<img src="${ev.target.result}" alt="" style="width:100%; height:100%; object-fit:cover; border-radius:inherit;">`;
+        }
+    };
+    reader.readAsDataURL(file);
+}
+
+function clearOrgPhoto(inputId, previewElId) {
+    const inp = document.getElementById(inputId);
+    if (inp) inp.value = '';
+    const box = document.getElementById(previewElId);
+    if (box) box.innerHTML = '<i class="fa-solid fa-user"></i>';
+}
+
+function markRemoveOrgPhoto() {
+    const inp = document.getElementById('edit-photo-file');
+    if (inp) inp.value = '';
+    const rm = document.getElementById('edit-remove-photo');
+    if (rm) rm.value = '1';
+    const name = (document.getElementById('edit-full-name') || {}).value || '';
+    setAvatarPreview('edit-photo-preview', '', name);
+    const btn = document.getElementById('edit-remove-photo-btn');
+    if (btn) btn.style.display = 'none';
+}
+
 function onAssignUserPick() {
     const sel = document.getElementById('assign-user-id');
     const opt = sel.options[sel.selectedIndex];
@@ -2295,12 +2378,17 @@ function onAssignUserPick() {
         const mat = opt.getAttribute('data-mat');
         const s = opt.getAttribute('data-shift') || 'A';
         const h = opt.getAttribute('data-hire') || '';
+        const p = opt.getAttribute('data-photo') || '';
         if (name) document.getElementById('assign-full-name').value = name;
         if (mat) document.getElementById('assign-matricule').value = mat;
         document.getElementById('assign-shift').value = (['A','B','C'].includes(s)) ? s : 'NOT_ASSIGNED';
         if (h) {
             document.getElementById('assign-hire').value = h;
             calcSeniorityLive('assign-hire', 'assign-seniority-txt');
+        }
+        const fileInp = document.getElementById('assign-photo-file');
+        if (!fileInp || !fileInp.files || !fileInp.files.length) {
+            setAvatarPreview('assign-photo-preview', p, name);
         }
     }
 }
@@ -2331,13 +2419,12 @@ function onAssignLevelPick() {
 async function submitAssign(e) {
     e.preventDefault();
     const form = document.getElementById('form-assign-emp');
-    const data = Object.fromEntries(new FormData(form).entries());
+    const fd = new FormData(form);
 
     try {
         const res = await fetch('/api/org/assign', {
             method: 'POST',
-            headers: {'Content-Type': 'application/json'},
-            body: JSON.stringify(data)
+            body: fd
         });
         const json = await res.json();
         if (res.ok && json.success) {
@@ -2355,6 +2442,14 @@ function openEditModal(assignmentId) {
     if (!emp) return;
 
     document.getElementById('edit-asgn-id').value = emp.id;
+    const rm = document.getElementById('edit-remove-photo');
+    if (rm) rm.value = '0';
+    const fileInp = document.getElementById('edit-photo-file');
+    if (fileInp) fileInp.value = '';
+    setAvatarPreview('edit-photo-preview', emp.photo || '', emp.full_name || '');
+    const rmBtn = document.getElementById('edit-remove-photo-btn');
+    if (rmBtn) rmBtn.style.display = emp.photo ? 'inline-flex' : 'none';
+
     const nameInput = document.getElementById('edit-full-name');
     if (nameInput) nameInput.value = emp.full_name || '';
     const matInput = document.getElementById('edit-matricule');
@@ -2377,13 +2472,12 @@ function openEditModal(assignmentId) {
 async function submitEdit(e) {
     e.preventDefault();
     const form = document.getElementById('form-edit-emp');
-    const data = Object.fromEntries(new FormData(form).entries());
+    const fd = new FormData(form);
 
     try {
         const res = await fetch('/api/org/update', {
             method: 'POST',
-            headers: {'Content-Type': 'application/json'},
-            body: JSON.stringify(data)
+            body: fd
         });
         const json = await res.json();
         if (res.ok && json.success) {
@@ -2471,7 +2565,7 @@ async function openEmpDetailsModal(assignmentId) {
     const emp = ALL_ASSIGNMENTS.find(a => a.id === assignmentId);
     if (!emp) return;
 
-    document.getElementById('d-avatar').textContent = emp.full_name ? emp.full_name.substring(0,2).toUpperCase() : '--';
+    setAvatarPreview('d-avatar', emp.photo || '', emp.full_name || '');
     document.getElementById('d-name').textContent = emp.full_name;
     document.getElementById('d-title').textContent = emp.job_title;
     document.getElementById('d-mat').textContent = 'Matricule : ' + emp.matricule;
