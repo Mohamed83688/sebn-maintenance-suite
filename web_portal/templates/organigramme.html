@@ -218,11 +218,13 @@
 
 /* ── 3. TREE VIEW CANVAS ── */
 .org-tree-canvas-card {
-    background: #FFFFFF;
+    background-color: #F8FAFC;
+    background-image: radial-gradient(#CBD5E1 0.85px, transparent 0.85px);
+    background-size: 20px 20px;
     border: 1px solid var(--border);
     border-radius: var(--radius-lg);
     box-shadow: var(--shadow-sm);
-    padding: 36px 20px 48px;
+    padding: 36px 28px 48px;
     overflow-x: auto;
     position: relative;
     min-height: 650px;
@@ -232,7 +234,7 @@
     display: flex;
     flex-direction: column;
     align-items: center;
-    gap: 32px;
+    gap: 0;
     min-width: max-content;
     width: 100%;
     margin: 0 auto;
@@ -374,21 +376,22 @@
 .org-emp-badges {
     display: flex;
     align-items: center;
-    gap: 6px;
+    gap: 5px;
     flex-wrap: wrap;
 }
 
 .role-badge {
     font-family: var(--font-display);
-    font-size: 10px;
+    font-size: 9.5px;
     font-weight: 700;
-    padding: 3px 8px;
+    padding: 2px 7px;
     border-radius: 6px;
     text-transform: uppercase;
-    letter-spacing: 0.4px;
+    letter-spacing: 0.35px;
     display: inline-flex;
     align-items: center;
     gap: 4px;
+    white-space: nowrap;
 }
 
 .role-manager     { background: #FEF3C7; color: #92400E; border: 1px solid #FDE68A; }
@@ -397,29 +400,32 @@
 .role-supervisor  { background: #CFFAFE; color: #155E75; border: 1px solid #A5F3FC; }
 .role-technician  { background: #F1F5F9; color: #334155; border: 1px solid #E2E8F0; }
 
-.shift-pill-a { background: #ECFEFF; color: #0E7490; border: 1px solid #A5F3FC; font-weight: 700; font-size: 10.5px; padding: 2px 7px; border-radius: 5px; }
-.shift-pill-b { background: #F5F3FF; color: #6D28D9; border: 1px solid #DDD6FE; font-weight: 700; font-size: 10.5px; padding: 2px 7px; border-radius: 5px; }
-.shift-pill-c { background: #FFFBEB; color: #B45309; border: 1px solid #FDE68A; font-weight: 700; font-size: 10.5px; padding: 2px 7px; border-radius: 5px; }
-.shift-pill-none { background: #F8FAFC; color: #64748B; border: 1px solid #E2E8F0; font-size: 10.5px; padding: 2px 7px; border-radius: 5px; }
+.shift-pill-a { background: #ECFEFF; color: #0E7490; border: 1px solid #A5F3FC; font-weight: 700; font-size: 9.5px; padding: 2px 6px; border-radius: 5px; white-space: nowrap; }
+.shift-pill-b { background: #F5F3FF; color: #6D28D9; border: 1px solid #DDD6FE; font-weight: 700; font-size: 9.5px; padding: 2px 6px; border-radius: 5px; white-space: nowrap; }
+.shift-pill-c { background: #FFFBEB; color: #B45309; border: 1px solid #FDE68A; font-weight: 700; font-size: 9.5px; padding: 2px 6px; border-radius: 5px; white-space: nowrap; }
+.shift-pill-none { background: #F8FAFC; color: #64748B; border: 1px solid #E2E8F0; font-size: 9.5px; padding: 2px 6px; border-radius: 5px; white-space: nowrap; }
 
 /* Details row in card */
 .org-emp-meta-box {
-    background: var(--bg-page);
+    background: #F8FAFC;
     border-radius: 8px;
-    padding: 7px 10px;
+    padding: 6px 9px;
     display: flex;
     justify-content: space-between;
     align-items: center;
-    font-size: 11.5px;
-    border: 1px solid rgba(0,0,0,0.02);
+    gap: 6px;
+    font-size: 10.5px;
+    border: 1px solid #E2E8F0;
+    white-space: nowrap;
 }
 
 .org-emp-seniority {
     display: inline-flex;
     align-items: center;
-    gap: 5px;
+    gap: 4px;
     font-weight: 700;
     color: var(--primary);
+    white-space: nowrap;
 }
 
 .org-emp-hire-date {
@@ -427,46 +433,52 @@
     align-items: center;
     gap: 4px;
     color: var(--text-sec);
-    font-size: 11px;
+    font-size: 10.5px;
     font-weight: 600;
+    white-space: nowrap;
 }
 
 .org-card-team-tag {
-    font-size: 11px;
+    font-size: 10.5px;
     color: var(--text-sec);
     display: flex;
     align-items: center;
     gap: 5px;
-    background: rgba(0, 0, 0, 0.02);
-    padding: 3px 6px;
-    border-radius: 4px;
-    border: 1px solid rgba(0, 0, 0, 0.04);
-    margin-top: 2px;
+    background: #F8FAFC;
+    padding: 3px 7px;
+    border-radius: 6px;
+    border: 1px solid #E2E8F0;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
 }
 
 .org-card-sup-tag {
-    font-size: 11px;
+    font-size: 10.5px;
     color: #4338CA;
     display: flex;
     align-items: center;
     gap: 4px;
     background: #EEF2FF;
-    padding: 2px 6px;
-    border-radius: 4px;
+    padding: 3px 7px;
+    border-radius: 6px;
     font-weight: 600;
-    margin-top: 2px;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
 }
 
 .org-emp-mat-badge {
     font-family: var(--font-mono);
-    font-size: 10px;
+    font-size: 9.5px;
     font-weight: 700;
     color: #475569;
     background: #F1F5F9;
     border: 1px solid #E2E8F0;
-    padding: 2px 6px;
+    padding: 2px 5px;
     border-radius: 4px;
     margin-left: auto;
+    white-space: nowrap;
 }
 
 .org-supervisor-branch {
@@ -592,12 +604,12 @@
     border-color: var(--danger-border);
 }
 
-/* ── 5. SHIFT PILLARS SECTION ── */
+/* ── 5. SHIFT PILLARS & PARALLEL BRANCHES ── */
 .org-shifts-wrapper {
     width: 100%;
-    margin-top: 24px;
-    padding-top: 28px;
-    border-top: 2px dashed #CBD5E1;
+    margin-top: 0;
+    padding-top: 18px;
+    border-top: 2px solid #E2E8F0;
     display: flex;
     flex-direction: column;
     align-items: center;
@@ -605,21 +617,22 @@
 
 .org-shifts-section-title {
     font-family: var(--font-display);
-    font-size: 13.5px;
+    font-size: 11.5px;
     font-weight: 800;
     text-transform: uppercase;
-    letter-spacing: 1.2px;
+    letter-spacing: 1px;
     color: var(--text-sec);
-    margin-bottom: 24px;
+    margin-bottom: 18px;
     display: flex;
     align-items: center;
-    gap: 12px;
+    gap: 10px;
+    white-space: nowrap;
 }
 
 .org-shifts-section-title::before, .org-shifts-section-title::after {
     content: '';
     display: inline-block;
-    width: 48px;
+    width: 28px;
     height: 2px;
     background: #CBD5E1;
     border-radius: 2px;
@@ -629,53 +642,129 @@
     display: flex;
     align-items: flex-start;
     justify-content: center;
-    gap: 28px;
+    gap: 0;
     width: max-content;
     min-width: 100%;
-    padding-top: 8px;
+}
+
+.org-shifts-branch,
+.org-tl-parallel-branch {
+    position: relative;
+    padding: 24px 14px 0 14px;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+}
+
+/* Horizontal org-chart bracket bar across parallel Team Leader branches */
+.org-parallel-branches-row > .org-shifts-branch::before,
+.org-parallel-branches-row > .org-tl-parallel-branch::before {
+    content: '';
+    position: absolute;
+    top: 0;
+    left: 0;
+    right: 0;
+    height: 2px;
+    background: #A5B4FC;
+}
+
+.org-parallel-branches-row > :first-child::before {
+    left: 50%;
+}
+
+.org-parallel-branches-row > :last-child::before {
+    right: 50%;
+}
+
+.org-parallel-branches-row > :only-child::before {
+    display: none;
+}
+
+/* Vertical stem dropping into each parallel branch */
+.org-parallel-branches-row > .org-shifts-branch::after,
+.org-parallel-branches-row > .org-tl-parallel-branch::after {
+    content: '';
+    position: absolute;
+    top: 0;
+    left: 50%;
+    transform: translateX(-50%);
+    width: 2px;
+    height: 24px;
+    background: #A5B4FC;
 }
 
 .org-shifts-branch {
     flex: 0 0 auto;
-    width: 820px;
-    display: flex;
-    flex-direction: column;
-    align-items: center;
+    width: 930px;
 }
 
 .org-tl-parallel-branch {
-    flex: 0 0 290px;
-    width: 290px;
-    display: flex;
-    flex-direction: column;
-    align-items: center;
+    flex: 0 0 328px;
+    width: 328px;
+}
+
+.org-tl-parallel-branch .lvl-teamleader,
+.org-shifts-branch .lvl-teamleader {
+    min-height: 192px;
+    justify-content: space-between;
 }
 
 .org-tl-parallel-branch > .org-emp-card {
-    width: 100%;
+    width: 300px;
 }
 
 .org-pillars-grid {
     display: grid;
-    grid-template-columns: repeat(3, minmax(255px, 1fr));
-    gap: 14px;
+    grid-template-columns: repeat(3, minmax(276px, 1fr));
+    gap: 16px;
     width: 100%;
     align-items: start;
 }
 
 .org-pillar-box .org-emp-card {
     width: 100%;
+    padding: 12px 13px;
+    gap: 8px;
+    border-radius: 12px;
+}
+
+.org-pillar-box .org-emp-avatar {
+    width: 38px;
+    height: 38px;
+    font-size: 12.5px;
+    border-radius: 10px;
+}
+
+.org-pillar-box .org-emp-name {
+    font-size: 13px;
+}
+
+.org-pillar-box .org-emp-title {
+    font-size: 11px;
 }
 
 .org-pillar-box {
-    background: var(--bg-page);
+    background: #FFFFFF;
     border-radius: 16px;
-    border: 1px solid var(--border);
-    padding: 20px 18px;
+    border: 1px solid #E2E8F0;
+    padding: 14px 12px;
     display: flex;
     flex-direction: column;
-    gap: 16px;
-    box-shadow: var(--shadow-xs);
+    gap: 12px;
+    box-shadow: 0 4px 18px rgba(15, 23, 42, 0.045);
+}
+
+.org-pillar-box .org-supervisor-branch {
+    background: #F8FAFC;
+    border: 1px solid #E2E8F0;
+    padding: 10px;
+    gap: 8px;
+}
+
+.org-pillar-box .org-tech-subgrid {
+    padding-left: 8px;
+    margin-left: 2px;
+    gap: 8px;
 }
 
 .org-pillar-box.pillar-a { border-top: 4px solid #0891B2; }
@@ -720,8 +809,10 @@
     display: flex;
     justify-content: space-between;
     align-items: center;
-    padding-bottom: 12px;
-    border-bottom: 1px solid var(--border);
+    background: #F8FAFC;
+    border: 1px solid #E2E8F0;
+    border-radius: 10px;
+    padding: 8px 11px;
 }
 
 .org-pillar-title {
@@ -1039,8 +1130,8 @@
         <span class="org-emp-hire-date" title="Date d'embauche">
             <i class="fa-regular fa-calendar-check" style="color:var(--text-dim);"></i> {{ emp.seniority.formatted_hire_date }}
         </span>
-        <span class="org-emp-seniority" title="Ancienneté automatique">
-            <i class="fa-solid fa-hourglass-half"></i> {{ emp.seniority.text }}
+        <span class="org-emp-seniority" title="Ancienneté : {{ emp.seniority.text }}">
+            <i class="fa-solid fa-hourglass-half"></i> {{ emp.seniority.text|replace(' et ', ' ') }}
         </span>
     </div>
 
@@ -1381,8 +1472,13 @@
 
                     <div class="org-stem-v"></div>
 
-                    <div class="org-pillar-box pillar-noshift" style="width:100%;">
-                        <div class="org-pillar-head" style="flex-wrap:wrap; gap:8px;">
+                    <div class="org-shifts-wrapper">
+                        <div class="org-shifts-section-title">
+                            <i class="fa-solid fa-people-group" style="color:#059669;"></i> Équipe {{ nst.team_name }}
+                        </div>
+
+                        <div class="org-pillar-box pillar-noshift" style="width:100%;">
+                            <div class="org-pillar-head" style="flex-wrap:wrap; gap:8px;">
                             <div class="org-pillar-title" style="color:#047857;">
                                 <i class="fa-solid fa-people-group"></i> {{ nst.team_name }}
                             </div>
@@ -1435,6 +1531,7 @@
                                 <i class="fa-solid fa-circle-info"></i> Cliquez sur <strong>+</strong> pour ajouter des membres (Technicien, Planner...) sous ce Team Leader.
                             </div>
                             {% endif %}
+                        </div>
                         </div>
                     </div>
                 </div>
