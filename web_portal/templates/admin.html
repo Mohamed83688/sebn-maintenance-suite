@@ -2868,68 +2868,120 @@ input:checked + .slider:before { transform: translateX(20px); }
         margin-bottom: 16px !important;
         box-shadow: 0 2px 10px rgba(15, 23, 42, 0.04);
     }
+    .q-choice-item {
+        display: flex;
+        align-items: stretch;
+        border-radius: 12px;
+        border: 1.5px solid #E2E8F0;
+        background: #FFFFFF;
+        overflow: hidden;
+        margin-bottom: 9px;
+        transition: all 0.16s ease;
+        box-shadow: 0 1px 2px rgba(15, 23, 42, 0.03);
+    }
+    .q-choice-item:hover {
+        border-color: #CBD5E1;
+        box-shadow: 0 3px 10px rgba(15, 23, 42, 0.05);
+    }
+    .q-choice-item.is-correct {
+        border-color: #10B981 !important;
+        background: linear-gradient(90deg, #ECFDF5 0%, #F0FDF4 100%) !important;
+        box-shadow: 0 2px 10px rgba(16, 185, 129, 0.12);
+    }
     .q-choice-row {
         flex: 1;
         display: flex;
         align-items: center;
-        gap: 10px;
-        padding: 10px 14px;
-        border-radius: 10px;
-        border: 1.5px solid #E2E8F0;
-        background: #FFFFFF;
+        gap: 12px;
+        padding: 11px 14px;
         cursor: pointer;
-        transition: all 0.15s ease;
-    }
-    .q-choice-row:hover {
-        border-color: #CBD5E1;
-        background: #F8FAFC;
-    }
-    .q-choice-row.is-correct {
-        border-color: #10B981 !important;
-        background: #ECFDF5 !important;
+        margin: 0;
+        min-width: 0;
     }
     .q-choice-row input[type="checkbox"],
     .q-choice-row input[type="radio"] {
-        width: 17px;
-        height: 17px;
-        accent-color: #10B981;
-        cursor: pointer;
+        position: absolute;
+        opacity: 0;
+        pointer-events: none;
+        width: 0;
+        height: 0;
+    }
+    .q-custom-check {
+        width: 21px;
+        height: 21px;
+        border-radius: 7px;
+        border: 1.8px solid #CBD5E1;
+        background: #FFFFFF;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        color: transparent;
+        font-size: 11px;
+        transition: all 0.15s ease;
         flex-shrink: 0;
     }
+    .q-choice-row:hover .q-custom-check {
+        border-color: #10B981;
+    }
+    .q-choice-row.is-correct .q-custom-check {
+        background: #10B981;
+        border-color: #10B981;
+        color: #FFFFFF;
+        box-shadow: 0 2px 6px rgba(16, 185, 129, 0.28);
+    }
     .q-choice-letter {
-        width: 24px;
-        height: 24px;
-        border-radius: 6px;
+        width: 26px;
+        height: 26px;
+        border-radius: 8px;
         background: #F1F5F9;
         color: #475569;
-        font-size: 11.5px;
+        font-size: 12px;
         font-weight: 800;
         display: inline-flex;
         align-items: center;
         justify-content: center;
         flex-shrink: 0;
+        transition: all 0.15s ease;
     }
     .q-choice-row.is-correct .q-choice-letter {
-        background: #10B981;
+        background: #059669;
         color: #FFFFFF;
     }
+    .q-choice-hint {
+        margin-left: auto;
+        font-size: 11px;
+        font-weight: 600;
+        color: #94A3B8;
+        opacity: 0;
+        transition: opacity 0.15s ease;
+        white-space: nowrap;
+    }
+    .q-choice-item:hover .q-choice-hint {
+        opacity: 1;
+    }
+    .q-choice-item.is-correct .q-choice-hint {
+        display: none;
+    }
     .q-choice-del-btn {
-        width: 36px;
-        height: 36px;
-        border-radius: 9px;
-        border: 1px solid #FECACA;
-        background: #FFF5F5;
-        color: #DC2626;
+        width: 44px;
+        border: none;
+        border-left: 1px solid #F1F5F9;
+        background: transparent;
+        color: #94A3B8;
         cursor: pointer;
         display: inline-flex;
         align-items: center;
         justify-content: center;
         flex-shrink: 0;
+        font-size: 13.5px;
         transition: all 0.15s ease;
     }
+    .q-choice-item.is-correct .q-choice-del-btn {
+        border-left-color: rgba(16, 185, 129, 0.18);
+    }
     .q-choice-del-btn:hover {
-        background: #FEE2E2;
-        border-color: #F87171;
+        background: #FEF2F2;
+        color: #DC2626;
     }
     .qeditor-add-drawer {
         display: none;
@@ -3781,15 +3833,19 @@ function renderQuestionsEditor(exam) {
                 </span>
             </div>
             ${(q.answers || []).map((a, ai) => `
-            <div style="display:flex; align-items:center; gap:8px; margin-bottom:8px;">
+            <div class="q-choice-item ${a.is_correct ? 'is-correct' : ''}" id="ans-item-${a.id}">
                 <label class="q-choice-row ${a.is_correct ? 'is-correct' : ''}" id="ans-label-${a.id}">
                     <input type="checkbox" name="correct_${q.id}" value="${a.id}" ${a.is_correct ? 'checked' : ''} onchange="markCorrect(${q.id}, ${a.id})">
+                    <span class="q-custom-check"><i class="fa-solid fa-check"></i></span>
                     <span class="q-choice-letter">${alphabet[ai]}</span>
-                    <span style="font-size:13px; font-weight:500; color:#1E293B; flex:1;">${escapeHtml(a.answer_text)}</span>
-                    <span class="ans-correct-pill" style="margin-left:auto; font-size:11px; color:#059669; background:#D1FAE5; padding:2px 9px; border-radius:999px; font-weight:700; display:${a.is_correct ? 'inline-flex' : 'none'}; align-items:center; gap:4px;"><i class="fa-solid fa-check"></i> Correcte</span>
+                    <span style="font-size:13.5px; font-weight:${a.is_correct ? '600' : '500'}; color:${a.is_correct ? '#065F46' : '#1E293B'}; flex:1; word-break:break-word;">${escapeHtml(a.answer_text)}</span>
+                    <span class="q-choice-hint">Marquer correcte</span>
+                    <span class="ans-correct-pill" style="margin-left:auto; font-size:11px; color:#047857; background:#D1FAE5; border:1px solid #A7F3D0; padding:3px 10px; border-radius:999px; font-weight:700; display:${a.is_correct ? 'inline-flex' : 'none'}; align-items:center; gap:5px; white-space:nowrap;">
+                        <i class="fa-solid fa-circle-check"></i> Correcte
+                    </span>
                 </label>
-                <button type="button" class="q-choice-del-btn" onclick="deleteAnswer(${a.id}, ${q.id})" title="Supprimer cette réponse">
-                    <i class="fa-solid fa-trash-can"></i>
+                <button type="button" class="q-choice-del-btn" onclick="deleteAnswer(${a.id}, ${q.id})" title="Supprimer cette option">
+                    <i class="fa-regular fa-trash-can"></i>
                 </button>
             </div>
             `).join('')}
@@ -4041,8 +4097,10 @@ async function markCorrect(qId, answerId) {
                 const isSel = checkedIds.includes(a.id);
                 a.is_correct = isSel ? 1 : 0;
                 const lbl = document.getElementById(`ans-label-${a.id}`);
+                const item = document.getElementById(`ans-item-${a.id}`);
                 if (!lbl) return;
                 lbl.classList.toggle('is-correct', isSel);
+                if (item) item.classList.toggle('is-correct', isSel);
                 if (!lbl.classList.contains('q-choice-row')) {
                     lbl.style.border = isSel ? '2px solid #10B981' : '2px solid var(--border)';
                     lbl.style.background = isSel ? '#F0FDF4' : '#fff';

@@ -60,22 +60,65 @@
 .option-btn {
     display: flex;
     align-items: center;
+    gap: 12px;
     padding: 12px 16px;
-    border-radius: 8px;
-    border: 1px solid var(--border);
+    border-radius: 12px;
+    border: 1.5px solid #E2E8F0;
+    background: #FFFFFF;
     margin-top: 10px;
     cursor: pointer;
-    transition: all 0.15s ease;
+    transition: all 0.16s ease;
+    box-shadow: 0 1px 2px rgba(15, 23, 42, 0.03);
 }
 .option-btn:hover {
     background: #F8FAFC;
     border-color: #CBD5E1;
+    transform: translateY(-1px);
+    box-shadow: 0 3px 10px rgba(15, 23, 42, 0.05);
 }
 .option-btn.selected {
-    background: #EEF2FF;
-    border-color: var(--primary-light);
+    background: linear-gradient(90deg, #EEF2FF 0%, #F5F3FF 100%);
+    border-color: var(--primary);
     color: var(--primary);
     font-weight: 600;
+    box-shadow: 0 3px 12px rgba(46, 0, 139, 0.10);
+}
+.option-letter-pill {
+    width: 26px;
+    height: 26px;
+    border-radius: 8px;
+    background: #F1F5F9;
+    color: #475569;
+    font-size: 12px;
+    font-weight: 800;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+    transition: all 0.15s ease;
+}
+.option-btn.selected .option-letter-pill {
+    background: var(--primary);
+    color: #FFFFFF;
+}
+.option-radio-pill {
+    width: 20px;
+    height: 20px;
+    border-radius: 50%;
+    border: 1.8px solid #CBD5E1;
+    background: #FFFFFF;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    color: transparent;
+    font-size: 10px;
+    flex-shrink: 0;
+    transition: all 0.15s ease;
+}
+.option-btn.selected .option-radio-pill {
+    background: var(--primary);
+    border-color: var(--primary);
+    color: #FFFFFF;
 }
 .option-btn input[type="radio"] {
     margin-right: 12px;
@@ -581,9 +624,9 @@
                             {% set is_saved = (ans.id in saved_list) %}
                             <label class="option-btn {% if is_saved %}selected{% endif %}">
                                 <input type="checkbox" name="question_{{ q.id }}" value="{{ ans.id }}" {% if is_saved %}checked{% endif %} onchange="syncMultiOption(this, {{ q.id }})" style="display:none;">
-                                <i class="multi-box-icon fa-fw {% if is_saved %}fa-solid fa-square-check{% else %}fa-regular fa-square{% endif %}" style="margin-right:10px; font-size:15px; color:{% if is_saved %}var(--primary){% else %}#94A3B8{% endif %};"></i>
-                                <span style="font-weight:700; margin-right:10px;">{{ alphabet[loop.index0] }}.</span>
-                                <span style="font-size:13px;">{{ ans.answer_text }}</span>
+                                <i class="multi-box-icon fa-fw {% if is_saved %}fa-solid fa-square-check{% else %}fa-regular fa-square{% endif %}" style="font-size:17px; color:{% if is_saved %}var(--primary){% else %}#94A3B8{% endif %}; flex-shrink:0;"></i>
+                                <span class="option-letter-pill">{{ alphabet[loop.index0] }}</span>
+                                <span style="font-size:13.5px; flex:1;">{{ ans.answer_text }}</span>
                             </label>
                             {% endfor %}
                             {% else %}
@@ -592,8 +635,9 @@
                             {% set is_saved = (ans.id in saved_list) or (saved_answers.get(q.id) == ans.id) %}
                             <label class="option-btn {% if is_saved %}selected{% endif %}" onclick="selectOption(this, {{ q.id }}, {{ ans.id }})">
                                 <input type="radio" name="question_{{ q.id }}" value="{{ ans.id }}" {% if is_saved %}checked{% endif %} style="display:none;">
-                                <span style="font-weight:700; margin-right:10px;">{{ alphabet[loop.index0] }}.</span>
-                                <span style="font-size:13px;">{{ ans.answer_text }}</span>
+                                <span class="option-radio-pill"><i class="fa-solid fa-check"></i></span>
+                                <span class="option-letter-pill">{{ alphabet[loop.index0] }}</span>
+                                <span style="font-size:13.5px; flex:1;">{{ ans.answer_text }}</span>
                             </label>
                             {% endfor %}
                             {% endif %}
