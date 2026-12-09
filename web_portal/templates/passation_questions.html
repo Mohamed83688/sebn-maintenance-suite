@@ -3,45 +3,238 @@
 {% block title %}Questions de Passation — SEBN-TN{% endblock %}
 {% block page_title %}Configuration des Points de Passation (Admin & Owner){% endblock %}
 
+{% block extra_css %}
+<style>
+.pass-q-card {
+    background: #FFFFFF;
+    border: 1px solid var(--border);
+    border-radius: 16px;
+    box-shadow: var(--shadow-sm);
+    overflow: hidden;
+}
+.pass-q-header {
+    padding: 16px 22px;
+    border-bottom: 1px solid var(--border);
+    background: linear-gradient(90deg, #F8FAFC 0%, #FFFFFF 100%);
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 12px;
+    flex-wrap: wrap;
+}
+.pass-modal-overlay {
+    display: none;
+    position: fixed;
+    inset: 0;
+    background: rgba(15, 23, 42, 0.50);
+    backdrop-filter: blur(4px);
+    -webkit-backdrop-filter: blur(4px);
+    z-index: 9999;
+    align-items: center;
+    justify-content: center;
+    padding: 18px;
+}
+.pass-modal-overlay.open {
+    display: flex;
+}
+.pass-modal-box {
+    width: 100%;
+    max-width: 560px;
+    background: #FFFFFF;
+    border: 1px solid var(--border);
+    border-radius: 18px;
+    box-shadow: 0 24px 48px rgba(15, 23, 42, 0.22);
+    overflow: hidden;
+    animation: scaleIn 0.2s cubic-bezier(0.34, 1.56, 0.64, 1);
+}
+.pass-modal-topbar {
+    padding: 16px 22px;
+    background: linear-gradient(135deg, #2E008B 0%, #4314A0 100%);
+    color: #FFFFFF;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+}
+.pass-modal-topbar-title {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    font-family: var(--font-display);
+    font-size: 15.5px;
+    font-weight: 800;
+    margin: 0;
+}
+.pass-modal-topbar-icon {
+    width: 34px;
+    height: 34px;
+    border-radius: 10px;
+    background: rgba(255,255,255,0.16);
+    border: 1px solid rgba(255,255,255,0.22);
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 14px;
+}
+.pass-modal-close {
+    width: 30px;
+    height: 30px;
+    border-radius: 50%;
+    border: 1px solid rgba(255,255,255,0.25);
+    background: rgba(255,255,255,0.12);
+    color: #FFFFFF;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+    transition: all 0.18s ease;
+}
+.pass-modal-close:hover {
+    background: rgba(239, 68, 68, 0.85);
+    transform: rotate(90deg);
+}
+.pass-modal-body {
+    padding: 20px 22px;
+}
+.pass-modal-body .form-group {
+    margin-bottom: 14px;
+}
+.pass-modal-body .form-label {
+    display: block;
+    font-size: 11.5px;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 0.4px;
+    color: var(--text-sec);
+    margin-bottom: 6px;
+}
+.pass-modal-body .form-control {
+    width: 100%;
+    padding: 10px 12px;
+    border: 1.5px solid #CBD5E1;
+    border-radius: 10px;
+    font-size: 13px;
+    color: var(--text);
+    background: #FFFFFF;
+    transition: border-color 0.15s ease, box-shadow 0.15s ease;
+}
+.pass-modal-body .form-control:focus {
+    outline: none;
+    border-color: var(--primary);
+    box-shadow: 0 0 0 3px rgba(46, 0, 139, 0.12);
+}
+.pass-grid-2 {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 14px;
+}
+@media (max-width: 560px) { .pass-grid-2 { grid-template-columns: 1fr; } }
+.pass-preset-chips {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    flex-wrap: wrap;
+    margin-top: 7px;
+}
+.pass-preset-chip {
+    font-size: 11px;
+    font-weight: 700;
+    padding: 3px 9px;
+    border-radius: 999px;
+    border: 1px solid #DDD6FE;
+    background: #F5F3FF;
+    color: #5B21B6;
+    cursor: pointer;
+    transition: all 0.14s ease;
+}
+.pass-preset-chip:hover {
+    background: #EDE9FE;
+    border-color: #A78BFA;
+}
+.pass-modal-footer {
+    padding: 14px 22px;
+    background: #F8FAFC;
+    border-top: 1px solid var(--border);
+    display: flex;
+    justify-content: flex-end;
+    gap: 10px;
+}
+.pass-opt-pill {
+    display: inline-block;
+    font-size: 11px;
+    font-weight: 700;
+    padding: 2px 8px;
+    border-radius: 999px;
+    background: #F1F5F9;
+    color: #334155;
+    border: 1px solid #E2E8F0;
+    margin: 1px 3px 1px 0;
+}
+</style>
+{% endblock %}
+
 {% block content %}
-<div class="animate-up" style="max-width:960px; margin:0 auto;">
+<div class="animate-up" style="max-width:1040px; margin:0 auto;">
     <!-- Top Bar -->
     <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:12px; margin-bottom:20px;">
         <a href="{{ url_for('passation_dashboard') }}" class="btn btn-secondary btn-sm">
             <i class="fa-solid fa-arrow-left"></i> Retour au Journal
         </a>
-        <button class="btn btn-primary btn-sm" onclick="openAddModal()">
+        <button type="button" class="btn btn-primary btn-sm" onclick="openAddModal()" style="padding:8px 16px; border-radius:10px; font-weight:700;">
             <i class="fa-solid fa-plus"></i> Ajouter une Question
         </button>
     </div>
 
     <!-- Questions Table -->
-    <div class="glass-card" style="padding:0; overflow:hidden;">
-        <div style="padding:16px 20px; border-bottom:1px solid var(--border); background:var(--bg-card-h); font-weight:700; font-size:14px; display:flex; justify-content:space-between; align-items:center;">
-            <span><i class="fa-solid fa-sliders" style="color:var(--primary); margin-right:6px;"></i> Points de Contrôle du Questionnaire de Passation</span>
-            <span class="badge badge-primary">{{ questions|length }} points</span>
+    <div class="pass-q-card">
+        <div class="pass-q-header">
+            <span style="font-weight:800; font-size:14.5px; color:var(--text);">
+                <i class="fa-solid fa-sliders" style="color:var(--primary); margin-right:7px;"></i>
+                Points de Contrôle du Questionnaire de Passation
+            </span>
+            <span class="badge badge-primary" style="font-size:11.5px; padding:4px 11px; border-radius:999px;">
+                {{ questions|length }} point(s)
+            </span>
         </div>
         <div style="overflow-x:auto;">
             <table class="data-table">
                 <thead>
                     <tr>
-                        <th style="width:40px; text-align:center;">#</th>
+                        <th style="width:46px; text-align:center;">#</th>
                         <th>Point de Contrôle / Consigne</th>
                         <th>Catégorie</th>
                         <th>Type</th>
-                        <th>Options</th>
+                        <th>Options de Réponse</th>
                         <th>Statut</th>
-                        <th style="text-align:right; width:150px;">Actions</th>
+                        <th style="text-align:right; width:140px;">Actions</th>
                     </tr>
                 </thead>
                 <tbody>
                     {% for q in questions %}
                     <tr>
-                        <td style="text-align:center; color:var(--text-sec);">{{ loop.index }}</td>
+                        <td style="text-align:center; font-weight:700; color:var(--text-dim);">{{ loop.index }}</td>
                         <td style="font-weight:600; color:var(--text);">{{ q.text }}</td>
                         <td><span class="badge badge-neutral">{{ q.category }}</span></td>
-                        <td><code>{{ q.type }}</code></td>
-                        <td style="font-size:12px; color:var(--text-sec);">{{ q.options or 'Texte libre' }}</td>
+                        <td>
+                            {% if q.type == 'CHOICE' %}
+                            <span class="badge" style="background:#EEF2FF; color:#3730A3; border:1px solid #C7D2FE; font-size:10.5px;">
+                                <i class="fa-solid fa-list-check" style="margin-right:4px;"></i> Choix multiple
+                            </span>
+                            {% else %}
+                            <span class="badge" style="background:#F0F9FF; color:#0369A1; border:1px solid #BAE6FD; font-size:10.5px;">
+                                <i class="fa-solid fa-align-left" style="margin-right:4px;"></i> Texte libre
+                            </span>
+                            {% endif %}
+                        </td>
+                        <td>
+                            {% if q.type == 'CHOICE' and q.options %}
+                                {% for opt in q.options.split(',') %}
+                                    {% if opt.strip() %}<span class="pass-opt-pill">{{ opt.strip() }}</span>{% endif %}
+                                {% endfor %}
+                            {% else %}
+                                <span style="font-size:12px; color:var(--text-dim); font-style:italic;">Saisie texte libre</span>
+                            {% endif %}
+                        </td>
                         <td>
                             {% if q.is_active == 1 %}
                             <span class="badge badge-success">Actif</span>
@@ -69,7 +262,7 @@
                         </td>
                     </tr>
                     {% else %}
-                    <tr><td colspan="7" style="text-align:center; color:var(--text-sec); padding:30px;">Aucune question définie. Cliquez sur "Ajouter une Question".</td></tr>
+                    <tr><td colspan="7" style="text-align:center; color:var(--text-sec); padding:36px;">Aucune question définie. Cliquez sur <strong>Ajouter une Question</strong>.</td></tr>
                     {% endfor %}
                 </tbody>
             </table>
@@ -78,95 +271,139 @@
 </div>
 
 <!-- Modal Add Question -->
-<div id="addModal" class="modal-overlay" style="display:none; position:fixed; top:0; left:0; right:0; bottom:0; background:rgba(0,0,0,0.5); z-index:9999; align-items:center; justify-content:center;">
-    <div class="glass-card animate-scale" style="width:100%; max-width:500px; margin:20px; background:#FFFFFF;">
-        <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:16px; border-bottom:1px solid var(--border); padding-bottom:12px;">
-            <h3 style="font-size:16px; font-weight:700; color:var(--text); margin:0;">
-                <i class="fa-solid fa-plus" style="color:var(--primary); margin-right:8px;"></i> Nouveau Point de Passation
+<div id="addModal" class="pass-modal-overlay" onclick="if(event.target===this) closeAddModal()">
+    <div class="pass-modal-box">
+        <div class="pass-modal-topbar">
+            <h3 class="pass-modal-topbar-title">
+                <span class="pass-modal-topbar-icon"><i class="fa-solid fa-plus"></i></span>
+                Nouveau Point de Passation
             </h3>
-            <button class="btn btn-secondary btn-xs" onclick="closeAddModal()"><i class="fa-solid fa-xmark"></i></button>
+            <button type="button" class="pass-modal-close" onclick="closeAddModal()" title="Fermer">
+                <i class="fa-solid fa-xmark"></i>
+            </button>
         </div>
         <form method="POST" action="{{ url_for('passation_question_add') }}">
-            <div class="form-group">
-                <label class="field-label">Texte du point de contrôle *</label>
-                <input type="text" name="text" class="field-input" required placeholder="Ex: Contrôle des batteries chariots">
-            </div>
-            <div class="grid-2">
+            <div class="pass-modal-body">
                 <div class="form-group">
-                    <label class="field-label">Catégorie *</label>
-                    <input type="text" name="category" class="field-input" required value="Général" placeholder="Sécurité, Production...">
+                    <label class="form-label">Texte du point de contrôle <span style="color:var(--danger);">*</span></label>
+                    <input type="text" name="text" id="add_text" class="form-control" required placeholder="Ex: Contrôle des batteries chariots, état outillage...">
                 </div>
-                <div class="form-group">
-                    <label class="field-label">Type de réponse</label>
-                    <select name="type" class="field-input">
-                        <option value="CHOICE">Choix multiple</option>
-                        <option value="TEXT">Texte libre</option>
-                    </select>
+                <div class="pass-grid-2">
+                    <div class="form-group">
+                        <label class="form-label">Catégorie <span style="color:var(--danger);">*</span></label>
+                        <input type="text" name="category" id="add_category" class="form-control" list="passCategoryHints" required value="Général" placeholder="Sécurité, Production...">
+                    </div>
+                    <div class="form-group">
+                        <label class="form-label">Type de réponse</label>
+                        <select name="type" id="add_type" class="form-control" onchange="toggleOptionsVisibility('add')">
+                            <option value="CHOICE">Choix multiple</option>
+                            <option value="TEXT">Texte libre</option>
+                        </select>
+                    </div>
+                </div>
+                <div class="form-group" id="add_options_wrap" style="margin-bottom:4px;">
+                    <label class="form-label">Options (séparées par des virgules)</label>
+                    <input type="text" name="options" id="add_options" class="form-control" value="OK,NOK,N/A" placeholder="Ex: OK,NOK,N/A">
+                    <div class="pass-preset-chips">
+                        <span style="font-size:10.5px; color:var(--text-dim); font-weight:600;">Modèles rapides :</span>
+                        <button type="button" class="pass-preset-chip" onclick="document.getElementById('add_options').value='OK,NOK,N/A'">OK / NOK / N/A</button>
+                        <button type="button" class="pass-preset-chip" onclick="document.getElementById('add_options').value='Conforme,Non Conforme'">Conforme / Non Conforme</button>
+                        <button type="button" class="pass-preset-chip" onclick="document.getElementById('add_options').value='Oui,Non'">Oui / Non</button>
+                    </div>
                 </div>
             </div>
-            <div class="form-group">
-                <label class="field-label">Options (séparées par virgules si Choix multiple)</label>
-                <input type="text" name="options" class="field-input" value="OK,NOK,N/A" placeholder="Ex: OK,NOK,N/A">
-            </div>
-            <div style="display:flex; justify-content:flex-end; gap:8px; margin-top:20px;">
-                <button type="button" class="btn btn-secondary" onclick="closeAddModal()">Annuler</button>
-                <button type="submit" class="btn btn-primary"><i class="fa-solid fa-check"></i> Ajouter la question</button>
+            <div class="pass-modal-footer">
+                <button type="button" class="btn btn-secondary btn-sm" onclick="closeAddModal()">Annuler</button>
+                <button type="submit" class="btn btn-primary btn-sm" style="padding:8px 16px; font-weight:700;">
+                    <i class="fa-solid fa-check"></i> Ajouter la question
+                </button>
             </div>
         </form>
     </div>
 </div>
 
 <!-- Modal Edit Question -->
-<div id="editModal" class="modal-overlay" style="display:none; position:fixed; top:0; left:0; right:0; bottom:0; background:rgba(0,0,0,0.5); z-index:9999; align-items:center; justify-content:center;">
-    <div class="glass-card animate-scale" style="width:100%; max-width:500px; margin:20px; background:#FFFFFF;">
-        <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:16px; border-bottom:1px solid var(--border); padding-bottom:12px;">
-            <h3 style="font-size:16px; font-weight:700; color:var(--text); margin:0;">
-                <i class="fa-solid fa-pen" style="color:var(--primary); margin-right:8px;"></i> Modifier le Point de Passation
+<div id="editModal" class="pass-modal-overlay" onclick="if(event.target===this) closeEditModal()">
+    <div class="pass-modal-box">
+        <div class="pass-modal-topbar">
+            <h3 class="pass-modal-topbar-title">
+                <span class="pass-modal-topbar-icon"><i class="fa-solid fa-pen"></i></span>
+                Modifier le Point de Passation
             </h3>
-            <button class="btn btn-secondary btn-xs" onclick="closeEditModal()"><i class="fa-solid fa-xmark"></i></button>
+            <button type="button" class="pass-modal-close" onclick="closeEditModal()" title="Fermer">
+                <i class="fa-solid fa-xmark"></i>
+            </button>
         </div>
         <form id="editForm" method="POST" action="">
-            <div class="form-group">
-                <label class="field-label">Texte du point de contrôle *</label>
-                <input type="text" name="text" id="edit_text" class="field-input" required>
-            </div>
-            <div class="grid-2">
+            <div class="pass-modal-body">
                 <div class="form-group">
-                    <label class="field-label">Catégorie *</label>
-                    <input type="text" name="category" id="edit_category" class="field-input" required>
+                    <label class="form-label">Texte du point de contrôle <span style="color:var(--danger);">*</span></label>
+                    <input type="text" name="text" id="edit_text" class="form-control" required>
                 </div>
-                <div class="form-group">
-                    <label class="field-label">Type de réponse</label>
-                    <select name="type" id="edit_type" class="field-input">
-                        <option value="CHOICE">Choix multiple</option>
-                        <option value="TEXT">Texte libre</option>
-                    </select>
+                <div class="pass-grid-2">
+                    <div class="form-group">
+                        <label class="form-label">Catégorie <span style="color:var(--danger);">*</span></label>
+                        <input type="text" name="category" id="edit_category" class="form-control" list="passCategoryHints" required>
+                    </div>
+                    <div class="form-group">
+                        <label class="form-label">Type de réponse</label>
+                        <select name="type" id="edit_type" class="form-control" onchange="toggleOptionsVisibility('edit')">
+                            <option value="CHOICE">Choix multiple</option>
+                            <option value="TEXT">Texte libre</option>
+                        </select>
+                    </div>
+                </div>
+                <div class="form-group" id="edit_options_wrap">
+                    <label class="form-label">Options (séparées par des virgules)</label>
+                    <input type="text" name="options" id="edit_options" class="form-control">
+                    <div class="pass-preset-chips">
+                        <span style="font-size:10.5px; color:var(--text-dim); font-weight:600;">Modèles rapides :</span>
+                        <button type="button" class="pass-preset-chip" onclick="document.getElementById('edit_options').value='OK,NOK,N/A'">OK / NOK / N/A</button>
+                        <button type="button" class="pass-preset-chip" onclick="document.getElementById('edit_options').value='Conforme,Non Conforme'">Conforme / Non Conforme</button>
+                        <button type="button" class="pass-preset-chip" onclick="document.getElementById('edit_options').value='Oui,Non'">Oui / Non</button>
+                    </div>
+                </div>
+                <div class="form-group" style="margin-bottom:0;">
+                    <label class="form-label">Ordre d'affichage</label>
+                    <input type="number" name="sort_order" id="edit_sort_order" class="form-control" min="1" style="max-width:140px;">
                 </div>
             </div>
-            <div class="form-group">
-                <label class="field-label">Options (séparées par virgules si Choix multiple)</label>
-                <input type="text" name="options" id="edit_options" class="field-input">
-            </div>
-            <div class="form-group">
-                <label class="field-label">Ordre d'affichage</label>
-                <input type="number" name="sort_order" id="edit_sort_order" class="field-input" min="1">
-            </div>
-            <div style="display:flex; justify-content:flex-end; gap:8px; margin-top:20px;">
-                <button type="button" class="btn btn-secondary" onclick="closeEditModal()">Annuler</button>
-                <button type="submit" class="btn btn-primary"><i class="fa-solid fa-save"></i> Enregistrer les modifications</button>
+            <div class="pass-modal-footer">
+                <button type="button" class="btn btn-secondary btn-sm" onclick="closeEditModal()">Annuler</button>
+                <button type="submit" class="btn btn-primary btn-sm" style="padding:8px 16px; font-weight:700;">
+                    <i class="fa-solid fa-save"></i> Enregistrer les modifications
+                </button>
             </div>
         </form>
     </div>
 </div>
+
+<datalist id="passCategoryHints">
+    <option value="Général">
+    <option value="Sécurité">
+    <option value="Production">
+    <option value="Équipements">
+    <option value="Outillage &amp; Stock">
+    <option value="Préventive">
+</datalist>
 {% endblock %}
 
 {% block extra_js %}
 <script>
+function toggleOptionsVisibility(prefix) {
+    const typeEl = document.getElementById(prefix + '_type');
+    const wrap = document.getElementById(prefix + '_options_wrap');
+    if (!typeEl || !wrap) return;
+    wrap.style.display = (typeEl.value === 'CHOICE') ? 'block' : 'none';
+}
 function openAddModal() {
-    document.getElementById('addModal').style.display = 'flex';
+    toggleOptionsVisibility('add');
+    document.getElementById('addModal').classList.add('open');
+    const inp = document.getElementById('add_text');
+    if (inp) setTimeout(() => inp.focus(), 80);
 }
 function closeAddModal() {
-    document.getElementById('addModal').style.display = 'none';
+    document.getElementById('addModal').classList.remove('open');
 }
 function openEditModal(qid, text, category, type, options, sort_order) {
     document.getElementById('editForm').action = '/passation/questions/edit/' + qid;
@@ -175,10 +412,17 @@ function openEditModal(qid, text, category, type, options, sort_order) {
     document.getElementById('edit_type').value = type;
     document.getElementById('edit_options').value = options;
     document.getElementById('edit_sort_order').value = sort_order;
-    document.getElementById('editModal').style.display = 'flex';
+    toggleOptionsVisibility('edit');
+    document.getElementById('editModal').classList.add('open');
 }
 function closeEditModal() {
-    document.getElementById('editModal').style.display = 'none';
+    document.getElementById('editModal').classList.remove('open');
 }
+document.addEventListener('keydown', function(e) {
+    if (e.key === 'Escape') {
+        closeAddModal();
+        closeEditModal();
+    }
+});
 </script>
 {% endblock %}
