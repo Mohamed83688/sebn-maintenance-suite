@@ -884,7 +884,7 @@
                     {% set is_open = stat in ['OPEN', 'EN COURS', 'EN_COURS'] %}
                     <tr id="analytics-int-row-{{ row.code }}">
                         <td class="td-mono">{{ row.code }}</td>
-                        <td style="color:var(--text-sec); font-size:12px;">{{ (row.created_at or '')[:16]|replace('T', ' ') }}</td>
+                        <td style="color:var(--text-sec); font-size:12px;">{{ (row.start_time or row.created_at or '')[:16]|replace('T', ' ') }}</td>
                         <td style="font-weight:700; color:var(--text);">
                             <i class="fa-solid fa-industry" style="color:var(--primary); font-size:11px; margin-right:4px;"></i>
                             {{ row.machine_id }}

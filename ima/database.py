@@ -630,6 +630,16 @@ class IMADatabase:
                     except Exception:
                         pass
 
+                raw_start = str(data.get("start_time") or "").strip()
+                parsed_start = self._parse_iso_dt(raw_start)
+                if parsed_start:
+                    effective_start = parsed_start.isoformat(timespec="seconds")
+                elif raw_start:
+                    effective_start = raw_start
+                else:
+                    effective_start = now
+                effective_created = str(data.get("created_at") or "").strip() or effective_start
+
                 code = data.get("code") or self._generate_code_in_conn(conn, prefix)
                 conn.execute("""
                     INSERT INTO interventions
@@ -648,7 +658,7 @@ class IMADatabase:
                     "group_name":        data.get("group_name", ""),
                     "fault_description": data.get("fault_description", ""),
                     "code_asp":          data.get("code_asp", ""),
-                    "start_time":        data.get("start_time", now),
+                    "start_time":        effective_start,
                     "end_time":          data.get("end_time"),
                     "downtime_minutes":  data.get("downtime_minutes", 0),
                     "technician_name":   data.get("technician_name", ""),
@@ -659,7 +669,7 @@ class IMADatabase:
                     "category":          data.get("category", "GEN"),
                     "remarks":           data.get("remarks", ""),
                     "checklist_results": json.dumps(data.get("checklist_results", [])),
-                    "created_at":        now,
+                    "created_at":        effective_created,
                 })
                 try:
                     conn.execute("COMMIT")
@@ -767,7 +777,7 @@ class IMADatabase:
         if status:
             sql += " WHERE status = ?"
             params.append(status)
-        sql += " ORDER BY created_at DESC LIMIT ?"
+        sql += " ORDER BY COALESCE(NULLIF(start_time, ''), created_at) DESC LIMIT ?"
         params.append(limit)
         with self._conn() as conn:
             rows = conn.execute(sql, params).fetchall()
@@ -777,7 +787,7 @@ class IMADatabase:
         with self._conn() as conn:
             rows = conn.execute(
                 "SELECT * FROM interventions WHERE machine_id = ? "
-                "ORDER BY created_at DESC", (machine_id,)
+                "ORDER BY COALESCE(NULLIF(start_time, ''), created_at) DESC", (machine_id,)
             ).fetchall()
         return [dict(r) for r in rows]
 
@@ -792,8 +802,10 @@ class IMADatabase:
         """Fetch interventions between two ISO dates."""
         with self._conn() as conn:
             rows = conn.execute(
-                "SELECT * FROM interventions WHERE created_at >= ? AND created_at <= ? "
-                "ORDER BY created_at DESC", (start_date, end_date)
+                "SELECT * FROM interventions "
+                "WHERE COALESCE(NULLIF(start_time, ''), created_at) >= ? "
+                "AND COALESCE(NULLIF(start_time, ''), created_at) <= ? "
+                "ORDER BY COALESCE(NULLIF(start_time, ''), created_at) DESC", (start_date, end_date)
             ).fetchall()
         return [dict(r) for r in rows]
 
@@ -1058,7 +1070,7 @@ class IMADatabase:
         charts, and records for IMA dashboard. Fully compatible with MySQL & SQLite.
         """
         with self._conn() as conn:
-            all_rows = [dict(r) for r in conn.execute("SELECT * FROM interventions ORDER BY created_at DESC").fetchall()]
+            all_rows = [dict(r) for r in conn.execute("SELECT * FROM interventions ORDER BY COALESCE(NULLIF(start_time, ''), created_at) DESC").fetchall()]
             mach_rows = [dict(r) for r in conn.execute("SELECT machine_id, machine_name, group_name, project_name, machine_type, sap_code FROM machines").fetchall()]
             sap_rows = [dict(r) for r in conn.execute("SELECT code, reference, description, machine_id, source_file FROM asp_codes").fetchall()]
 
@@ -1102,7 +1114,7 @@ class IMADatabase:
         for r in unique_rows:
             mid = str(r.get("machine_id") or "").strip()
             grp = str(r.get("group_name") or "").strip() or mach_group_map.get(mid, "")
-            created_date = str(r.get("created_at") or "").replace("T", " ")[:10]
+            created_date = str(r.get("start_time") or r.get("created_at") or "").replace("T", " ")[:10]
 
             if single_mid and mid != single_mid:
                 continue
@@ -1173,7 +1185,7 @@ class IMADatabase:
 
             status_map[st_label] = status_map.get(st_label, 0) + 1
 
-            period = str(r.get("created_at") or "").replace("T", " ")[:10] or "Inconnue"
+            period = str(r.get("start_time") or r.get("created_at") or "").replace("T", " ")[:10] or "Inconnue"
             if period not in timeline_map:
                 timeline_map[period] = {"period": period, "count": 0, "closed": 0, "open": 0, "downtime": 0.0}
             timeline_map[period]["count"] += 1
@@ -1275,11 +1287,11 @@ class IMADatabase:
             # 1. KPIs (Monthly)
             kpi_row = conn.execute("""
                 SELECT COUNT(*) AS total, SUM(downtime_minutes) AS downtime
-                FROM interventions WHERE STRFTIME('%Y-%m', created_at) = ?
+                FROM interventions WHERE STRFTIME('%Y-%m', COALESCE(NULLIF(start_time, ''), created_at)) = ?
             """, (month,)).fetchone()
             open_n = conn.execute("""
                 SELECT COUNT(*) FROM interventions 
-                WHERE status = 'OPEN' AND STRFTIME('%Y-%m', created_at) = ?
+                WHERE status = 'OPEN' AND STRFTIME('%Y-%m', COALESCE(NULLIF(start_time, ''), created_at)) = ?
             """, (month,)).fetchone()[0]
 
             # 1b. KPIs (Global / All-Time)
@@ -1291,16 +1303,16 @@ class IMADatabase:
             
             # 1c. Chronology (to scale global MTBF accurately)
             months_count = conn.execute("""
-                SELECT COUNT(DISTINCT STRFTIME('%Y-%m', created_at)) 
+                SELECT COUNT(DISTINCT STRFTIME('%Y-%m', COALESCE(NULLIF(start_time, ''), created_at))) 
                 FROM interventions
             """).fetchone()[0] or 1
             
             # 2. Daily Trend (30 days)
             start_30 = (datetime.datetime.now() - datetime.timedelta(days=30)).strftime("%Y-%m-%d")
             trend_30 = conn.execute("""
-                SELECT DATE(created_at) AS day, COUNT(*) AS count, SUM(downtime_minutes) AS total_downtime
-                FROM interventions WHERE DATE(created_at) >= ?
-                GROUP BY DATE(created_at) ORDER BY day ASC
+                SELECT DATE(COALESCE(NULLIF(start_time, ''), created_at)) AS day, COUNT(*) AS count, SUM(downtime_minutes) AS total_downtime
+                FROM interventions WHERE DATE(COALESCE(NULLIF(start_time, ''), created_at)) >= ?
+                GROUP BY DATE(COALESCE(NULLIF(start_time, ''), created_at)) ORDER BY day ASC
             """, (start_30,)).fetchall()
 
             # 3. Pareto Machines
@@ -1335,7 +1347,7 @@ class IMADatabase:
 
             # 7. Recent Interventions
             recent = conn.execute("""
-                SELECT * FROM interventions ORDER BY created_at DESC LIMIT 50
+                SELECT * FROM interventions ORDER BY COALESCE(NULLIF(start_time, ''), created_at) DESC LIMIT 50
             """).fetchall()
 
         return {
@@ -1419,8 +1431,8 @@ class IMADatabase:
         with self._conn() as conn:
             rows = conn.execute("""
                 SELECT * FROM interventions
-                WHERE created_at >= ? AND created_at < ?
-                ORDER BY created_at DESC
+                WHERE COALESCE(NULLIF(start_time, ''), created_at) >= ? AND COALESCE(NULLIF(start_time, ''), created_at) < ?
+                ORDER BY COALESCE(NULLIF(start_time, ''), created_at) DESC
             """, (start, end)).fetchall()
         return [dict(r) for r in rows]
 
@@ -1430,12 +1442,12 @@ class IMADatabase:
                  datetime.timedelta(days=days)).strftime("%Y-%m-%d")
         with self._conn() as conn:
             rows = conn.execute("""
-                SELECT DATE(created_at) AS day,
+                SELECT DATE(COALESCE(NULLIF(start_time, ''), created_at)) AS day,
                        COUNT(*)         AS count,
                        SUM(downtime_minutes) AS total_downtime
                 FROM interventions
-                WHERE DATE(created_at) >= ?
-                GROUP BY DATE(created_at)
+                WHERE DATE(COALESCE(NULLIF(start_time, ''), created_at)) >= ?
+                GROUP BY DATE(COALESCE(NULLIF(start_time, ''), created_at))
                 ORDER BY day ASC
             """, (start,)).fetchall()
         return [dict(r) for r in rows]
@@ -1444,7 +1456,7 @@ class IMADatabase:
         """Monthly intervention counts & downtime for last N months."""
         with self._conn() as conn:
             rows = conn.execute("""
-                SELECT STRFTIME('%Y-%m', created_at) AS month,
+                SELECT STRFTIME('%Y-%m', COALESCE(NULLIF(start_time, ''), created_at)) AS month,
                        COUNT(*)         AS count,
                        SUM(downtime_minutes) AS total_downtime
                 FROM interventions

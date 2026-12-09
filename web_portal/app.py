@@ -1215,7 +1215,7 @@ def analytics_export():
     for row in data.get('interventions', []):
         writer.writerow([
             row.get('code', ''),
-            row.get('created_at', ''),
+            row.get('start_time') or row.get('created_at', ''),
             row.get('machine_id', ''),
             row.get('group_name', ''),
             row.get('sap_code', row.get('code_asp', '')),
@@ -4069,9 +4069,9 @@ def interventions():
                 search in str(i.get('technician_name', '')).lower()]
 
     if date_from:
-        ints = [i for i in ints if str(i.get('created_at', ''))[:10] >= date_from]
+        ints = [i for i in ints if str(i.get('start_time') or i.get('created_at') or '').replace('T', ' ')[:10] >= date_from]
     if date_to:
-        ints = [i for i in ints if str(i.get('created_at', ''))[:10] <= date_to]
+        ints = [i for i in ints if str(i.get('start_time') or i.get('created_at') or '').replace('T', ' ')[:10] <= date_to]
 
     total        = len(ints)
     total_pages  = max(1, (total + per_page - 1) // per_page)
@@ -4292,6 +4292,7 @@ def intervention_edit(code):
 
     if request.method == 'POST':
         sap_val = (request.form.get('sap_code') or request.form.get('asp_code') or inv.get('code_asp', '')).strip()
+        new_start = request.form.get('start_time', inv.get('start_time', ''))
         updated = {
             'machine_id':        request.form.get('machine_id', inv.get('machine_id', '')).strip(),
             'group_name':        request.form.get('group_name', inv.get('group_name', '')).strip(),
@@ -4302,9 +4303,9 @@ def intervention_edit(code):
             'category':          request.form.get('category', inv.get('category', '')),
             'remarks':           request.form.get('remarks', '').strip(),
             'status':            request.form.get('status', inv.get('status', 'OPEN')),
-            'start_time':        request.form.get('start_time', inv.get('start_time', '')),
+            'start_time':        new_start,
             'end_time':          request.form.get('end_time', inv.get('end_time', '')) or None,
-            'created_at':        inv.get('created_at', ''),
+            'created_at':        new_start or inv.get('created_at', ''),
         }
         try:
             ima_db.update_intervention(code, updated)
