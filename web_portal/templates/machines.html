@@ -113,6 +113,21 @@ html.theme-mercedes .machine-card:hover {
 .mach-resp-strip.unassigned {
     background: #F8FAFC; border: 1px dashed #CBD5E1; color: #64748B;
 }
+.mach-net-strip {
+    display: flex; align-items: center; flex-wrap: wrap; gap: 8px 14px;
+    padding: 8px 11px; border-radius: 9px;
+    font-size: 12px; font-weight: 600;
+}
+.mach-net-strip.configured {
+    background: #EFF6FF; border: 1.5px solid #93C5FD; color: #1E3A8A;
+}
+.mach-net-strip.empty {
+    background: #F8FAFC; border: 1px dashed #CBD5E1; color: #64748B;
+}
+.mach-net-item {
+    display: inline-flex; align-items: center; gap: 5px;
+    min-width: 0; word-break: break-word;
+}
 </style>
 {% endblock %}
 
@@ -128,7 +143,7 @@ html.theme-mercedes .machine-card:hover {
                 <div style="display:flex; align-items:center; gap:8px; background:#FFFFFF; border:1px solid #CBD5E1; border-radius:var(--radius-sm); padding:7px 12px; flex:1; min-width:200px; max-width:360px;">
                     <i class="fa-solid fa-magnifying-glass" style="color:var(--text-dim); font-size:13px;"></i>
                     <input type="text" name="search" value="{{ current_search }}"
-                           placeholder="Rechercher par ID ou nom..."
+                           placeholder="Rechercher par ID, nom, IP ou PC..."
                            style="background:none; border:none; outline:none; color:var(--text); font-size:13px; font-family:inherit; flex:1;">
                 </div>
                 <select name="group" class="form-control" style="width:auto; min-width:160px;">
@@ -156,6 +171,9 @@ html.theme-mercedes .machine-card:hover {
                     {% if is_admin %}
                     <a href="{{ url_for('admin') }}#hierarchy" class="btn btn-secondary btn-sm" style="display:inline-flex; align-items:center; gap:6px; padding:7px 13px; border-radius:var(--radius-sm); font-weight:600; text-decoration:none;">
                         <i class="fa-solid fa-layer-group"></i> Zones &amp; Types
+                    </a>
+                    <a href="{{ url_for('admin') }}#machines-network" class="btn btn-secondary btn-sm" style="display:inline-flex; align-items:center; gap:6px; padding:7px 13px; border-radius:var(--radius-sm); font-weight:600; text-decoration:none;">
+                        <i class="fa-solid fa-desktop"></i> IP &amp; PC
                     </a>
                     {% endif %}
                     <a href="{{ url_for('machines_sync_pma') }}" class="btn btn-primary btn-sm" style="display:inline-flex; align-items:center; gap:6px; padding:7px 14px; border-radius:var(--radius-sm); font-weight:600; text-decoration:none;">
@@ -226,6 +244,17 @@ html.theme-mercedes .machine-card:hover {
             {% endif %}
         </div>
 
+        <div class="mach-net-strip {% if m.ip_address or m.pc_name %}configured{% else %}empty{% endif %}">
+            <span class="mach-net-item">
+                <i class="fa-solid fa-desktop" style="font-size:12px;"></i>
+                <span>PC : <strong style="font-family:var(--font-mono);">{{ m.pc_name or '—' }}</strong></span>
+            </span>
+            <span class="mach-net-item">
+                <i class="fa-solid fa-network-wired" style="font-size:12px;"></i>
+                <span>IP : <strong style="font-family:var(--font-mono);">{{ m.ip_address or '—' }}</strong></span>
+            </span>
+        </div>
+
         <div class="machine-desc">
             {{ (m.description or 'Aucune description fournie.')[:80] }}{% if (m.description or '')|length > 80 %}…{% endif %}
         </div>
@@ -250,8 +279,8 @@ html.theme-mercedes .machine-card:hover {
             </a>
             {% if is_admin %}
             <button type="button" class="btn btn-secondary btn-sm"
-                    onclick="openMachineHierModal('{{ m.machine_id|e }}', '{{ (m.project_name or '')|e }}', '{{ (m.machine_type or '')|e }}', '{{ (m.group_name or '')|e }}', '{{ m.preventive_resp_id or '' }}')"
-                    title="Modifier Zone / Type / Groupe / Responsable">
+                    onclick="openMachineHierModal('{{ m.machine_id|e }}', '{{ (m.project_name or '')|e }}', '{{ (m.machine_type or '')|e }}', '{{ (m.group_name or '')|e }}', '{{ m.preventive_resp_id or '' }}', '{{ (m.ip_address or '')|e }}', '{{ (m.pc_name or '')|e }}')"
+                    title="Modifier Zone / Type / Groupe / IP / PC / Responsable">
                 <i class="fa-solid fa-pen"></i>
             </button>
             {% endif %}
@@ -289,7 +318,7 @@ html.theme-mercedes .machine-card:hover {
 <div class="modal-overlay" id="edit-machine-hier-modal">
     <div class="modal-box" style="max-width:460px;">
         <div class="modal-close" onclick="document.getElementById('edit-machine-hier-modal').classList.remove('open')"><i class="fa-solid fa-xmark"></i></div>
-        <h3 style="margin-bottom:4px; font-size:16px; font-weight:800; color:var(--text);">Modifier Zone, Type &amp; Responsable</h3>
+        <h3 style="margin-bottom:4px; font-size:16px; font-weight:800; color:var(--text);">Modifier la Machine</h3>
         <p style="font-size:12px; color:var(--text-sec); margin-bottom:16px;">Machine : <strong id="emh-title" style="font-family:monospace; color:var(--primary);"></strong></p>
         <form method="POST" action="{{ url_for('admin_hierarchy_machine_save') }}">
             <input type="hidden" name="machine_id" id="emh-machine-id">
@@ -305,6 +334,16 @@ html.theme-mercedes .machine-card:hover {
             <div class="form-group" style="margin-bottom:12px;">
                 <label class="form-label" style="display:block; margin-bottom:5px; font-weight:700; font-size:12px;">Groupe</label>
                 <input type="text" name="group_name" id="emh-group" list="mach-groups-dl" class="form-control">
+            </div>
+            <div style="display:grid; grid-template-columns:1fr 1fr; gap:10px; margin-bottom:12px;">
+                <div class="form-group" style="margin-bottom:0;">
+                    <label class="form-label" style="display:block; margin-bottom:5px; font-weight:700; font-size:12px;"><i class="fa-solid fa-network-wired" style="color:var(--primary);"></i> Adresse IP</label>
+                    <input type="text" name="ip_address" id="emh-ip" class="form-control" placeholder="Ex: 192.168.1.50" style="font-family:var(--font-mono);">
+                </div>
+                <div class="form-group" style="margin-bottom:0;">
+                    <label class="form-label" style="display:block; margin-bottom:5px; font-weight:700; font-size:12px;"><i class="fa-solid fa-desktop" style="color:var(--primary);"></i> Nom du PC</label>
+                    <input type="text" name="pc_name" id="emh-pc" class="form-control" placeholder="Ex: PC-TEST-01" style="font-family:var(--font-mono);">
+                </div>
             </div>
             <div class="form-group" style="margin-bottom:18px;">
                 <label class="form-label" style="display:block; margin-bottom:5px; font-weight:700; font-size:12px;"><i class="fa-solid fa-user-shield" style="color:var(--primary);"></i> Technicien / Utilisateur Responsable Préventif</label>
@@ -328,12 +367,16 @@ html.theme-mercedes .machine-card:hover {
     </div>
 </div>
 <script>
-function openMachineHierModal(mid, zone, mtype, grp, respId) {
+function openMachineHierModal(mid, zone, mtype, grp, respId, ipAddr, pcName) {
     document.getElementById('emh-machine-id').value = mid;
     document.getElementById('emh-title').textContent = mid;
     document.getElementById('emh-zone').value = zone || '';
     document.getElementById('emh-type').value = mtype || '';
     document.getElementById('emh-group').value = grp || '';
+    var ipEl = document.getElementById('emh-ip');
+    var pcEl = document.getElementById('emh-pc');
+    if (ipEl) ipEl.value = ipAddr || '';
+    if (pcEl) pcEl.value = pcName || '';
     var rSel = document.getElementById('emh-resp');
     if (rSel) rSel.value = respId ? String(respId) : '';
     document.getElementById('edit-machine-hier-modal').classList.add('open');

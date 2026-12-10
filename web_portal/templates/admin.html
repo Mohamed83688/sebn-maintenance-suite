@@ -156,6 +156,9 @@ input:checked + .slider:before { transform: translateX(20px); }
         <div class="admin-tab" onclick="switchAdminTab('preventive-resp')" id="tab-preventive-resp">
             <i class="fa-solid fa-user-shield"></i> Responsables Préventif
         </div>
+        <div class="admin-tab" onclick="switchAdminTab('machines-network')" id="tab-machines-network">
+            <i class="fa-solid fa-desktop"></i> IP &amp; PC Machines
+        </div>
         <div class="admin-tab" onclick="switchAdminTab('pma')">
             <i class="fa-solid fa-calendar-check"></i> Planning PMA
         </div>
@@ -1695,7 +1698,185 @@ input:checked + .slider:before { transform: translateX(20px); }
             </div>
         </div>
 
-        <!-- ── PLANNING PMA ──────────────────────────────────────────────── -->
+        <!-- ── ADRESSE IP & NOM PC DES MACHINES (AJOUT MANUEL ADMIN) ────────── -->
+        <div id="panel-machines-network" class="admin-panel">
+            <!-- Manual Machine Add Form -->
+            <div class="settings-card" style="margin-bottom:20px;">
+                <div class="settings-header" style="margin-bottom:14px;">
+                    <div class="settings-title"><i class="fa-solid fa-plus-circle"></i> Ajouter une Machine Manuellement (avec IP &amp; Nom PC)</div>
+                    <div class="settings-desc">Créez manuellement une nouvelle machine / table avec son Adresse IP et Nom du PC, ou mettez à jour une machine existante. Les machines manuelles restent protégées lors des synchronisations PMA.</div>
+                </div>
+                <form method="POST" action="{{ url_for('admin_machine_manual_save') }}" style="margin:0;">
+                    <input type="hidden" name="next" value="{{ url_for('admin') }}#machines-network">
+                    <div class="grid-2" style="gap:12px;">
+                        <div class="form-group" style="margin-bottom:0;">
+                            <label class="form-label">ID Machine / Table *</label>
+                            <input type="text" name="machine_id" class="form-control" required placeholder="Ex: TS1700-3090-05" style="font-family:var(--font-mono);">
+                        </div>
+                        <div class="form-group" style="margin-bottom:0;">
+                            <label class="form-label">Nom / Description</label>
+                            <input type="text" name="machine_name" class="form-control" placeholder="Ex: Banc Test Hydraulique 05">
+                        </div>
+                        <div class="form-group" style="margin-bottom:0;">
+                            <label class="form-label">Adresse IP</label>
+                            <input type="text" name="ip_address" class="form-control" placeholder="Ex: 172.20.10.45" style="font-family:var(--font-mono);">
+                        </div>
+                        <div class="form-group" style="margin-bottom:0;">
+                            <label class="form-label">Nom du PC</label>
+                            <input type="text" name="pc_name" class="form-control" placeholder="Ex: PC-TS1700-05" style="font-family:var(--font-mono);">
+                        </div>
+                        <div class="form-group" style="margin-bottom:0;">
+                            <label class="form-label">Groupe</label>
+                            <input type="text" name="group_name" list="mn-groups-dl" class="form-control" placeholder="Ex: KSK MB W520">
+                        </div>
+                        <div class="form-group" style="margin-bottom:0;">
+                            <label class="form-label">Zone / Projet</label>
+                            <input type="text" name="zone_name" list="mn-zones-dl" class="form-control" placeholder="Ex: W520">
+                        </div>
+                        <div class="form-group" style="margin-bottom:0;">
+                            <label class="form-label">Type de Machine</label>
+                            <input type="text" name="machine_type" list="mn-types-dl" class="form-control" placeholder="Ex: TSK">
+                        </div>
+                        <div class="form-group" style="margin-bottom:0;">
+                            <label class="form-label">Responsable Préventif (optionnel)</label>
+                            <select name="preventive_resp_id" class="form-control">
+                                <option value="">— Non assigné —</option>
+                                {% for c in preventive_candidates %}
+                                <option value="{{ c.id }}">{{ c.name }} ({{ c.role }}{% if c.shift %} · Shift {{ c.shift }}{% endif %})</option>
+                                {% endfor %}
+                            </select>
+                        </div>
+                    </div>
+                    <div style="margin-top:14px; display:flex; justify-content:flex-end;">
+                        <button type="submit" class="btn btn-primary">
+                            <i class="fa-solid fa-floppy-disk"></i> Ajouter / Enregistrer la Machine
+                        </button>
+                    </div>
+                </form>
+                <datalist id="mn-zones-dl">{% for z in hierarchy_overview.zones %}<option value="{{ z.name }}">{% endfor %}</datalist>
+                <datalist id="mn-types-dl">{% for tp in (hierarchy_overview.types | map(attribute='type_name') | unique | sort) %}<option value="{{ tp }}">{% endfor %}</datalist>
+                <datalist id="mn-groups-dl">{% for g in (all_machines | map(attribute='group_name') | unique | sort) %}{% if g %}<option value="{{ g }}">{% endif %}{% endfor %}</datalist>
+            </div>
+
+            <!-- Inline IP & PC Name Table -->
+            <div class="settings-card">
+                <div class="settings-header" style="margin-bottom:14px;">
+                    <div class="settings-title"><i class="fa-solid fa-network-wired"></i> Configuration Réseau des Machines (Adresse IP &amp; Nom du PC)</div>
+                    <div class="settings-desc">Saisissez manuellement l'Adresse IP et le Nom du PC associés à chaque machine / table du parc. Appuyez sur Entrée ou cliquez sur Enregistrer. Ces informations sont affichées et recherchables dans le Parc Machines.</div>
+                </div>
+
+                <div id="mn-status-banner" style="display:none; padding:10px 14px; border-radius:10px; margin-bottom:14px; font-size:12.5px; font-weight:700;"></div>
+
+                <div style="background:#F8FAFC; border:1px solid var(--border); border-radius:12px; padding:14px 16px; margin-bottom:16px; display:flex; flex-wrap:wrap; gap:10px; align-items:center;">
+                    <input type="text" id="mn-search" class="form-control" style="flex:1; min-width:190px; max-width:260px;" placeholder="Rechercher ID, nom, IP, PC..." oninput="mnFilterRows()">
+                    <select id="mn-zone-filter" class="form-control" style="width:auto; min-width:140px;" onchange="mnFilterRows()">
+                        <option value="All">Toutes les Zones</option>
+                        {% for z in hierarchy_overview.zones %}
+                        <option value="{{ z.name }}">{{ z.name }}</option>
+                        {% endfor %}
+                        <option value="Non affecté">Non affecté</option>
+                    </select>
+                    <select id="mn-type-filter" class="form-control" style="width:auto; min-width:130px;" onchange="mnFilterRows()">
+                        <option value="All">Tous les Types</option>
+                        {% for tp in (hierarchy_overview.types | map(attribute='type_name') | unique | sort) %}
+                        <option value="{{ tp }}">{{ tp }}</option>
+                        {% endfor %}
+                        <option value="Non affecté">Non affecté</option>
+                    </select>
+                    <select id="mn-group-filter" class="form-control" style="width:auto; min-width:155px;" onchange="mnFilterRows()">
+                        <option value="All">Tous les groupes</option>
+                        {% for g in (all_machines | map(attribute='group_name') | unique | sort) %}
+                        {% if g %}
+                        <option value="{{ g }}">{{ g }}</option>
+                        {% endif %}
+                        {% endfor %}
+                    </select>
+                    <select id="mn-status-filter" class="form-control" style="width:auto; min-width:165px;" onchange="mnFilterRows()">
+                        <option value="ALL">Toutes les machines</option>
+                        <option value="CONFIGURED">Avec IP ou PC</option>
+                        <option value="MISSING">Sans IP ni PC</option>
+                    </select>
+                    <span class="badge badge-info" id="mn-visible-badge">{{ all_machines|length }} machine(s)</span>
+                    <button type="button" class="btn btn-primary btn-sm" id="mn-save-all-btn" onclick="mnSaveAllDirty()" style="margin-left:auto;">
+                        <i class="fa-solid fa-check-double"></i> Enregistrer modifiées (<span id="mn-dirty-cnt">0</span>)
+                    </button>
+                </div>
+
+                <div class="table-card" style="box-shadow:none; max-height:560px; overflow-y:auto;">
+                    <table class="data-table tech-table-mini" id="mn-table">
+                        <thead>
+                            <tr>
+                                <th>Machine / Table</th>
+                                <th>Groupe</th>
+                                <th>Zone / Type</th>
+                                <th style="min-width:170px;">Adresse IP</th>
+                                <th style="min-width:185px;">Nom du PC</th>
+                                <th style="width:140px; text-align:right;">Action</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            {% for m in all_machines %}
+                            <tr class="mn-row"
+                                data-machine-id="{{ m.machine_id|e }}"
+                                data-zone="{{ (m.project_name or 'Non affecté')|e }}"
+                                data-type="{{ (m.machine_type or 'Non affecté')|e }}"
+                                data-group="{{ (m.group_name or '')|e }}"
+                                data-configured="{{ '1' if (m.ip_address or m.pc_name) else '0' }}"
+                                data-search="{{ (m.machine_id ~ ' ' ~ (m.machine_name or '') ~ ' ' ~ (m.group_name or '') ~ ' ' ~ (m.project_name or '') ~ ' ' ~ (m.machine_type or '') ~ ' ' ~ (m.ip_address or '') ~ ' ' ~ (m.pc_name or ''))|lower }}">
+                                <td>
+                                    <div style="display:flex; align-items:center; gap:6px; flex-wrap:wrap;">
+                                        <span style="font-weight:800; color:var(--text); font-family:var(--font-mono); font-size:12.5px;">{{ m.machine_id }}</span>
+                                        {% if m.is_manual %}
+                                        <span class="badge badge-info" style="font-size:9.5px; padding:1px 6px;">MANUEL</span>
+                                        {% endif %}
+                                    </div>
+                                    {% if m.machine_name and not m.machine_name.isdigit() and m.machine_name != m.machine_id %}
+                                    <div style="font-size:11px; color:var(--text-sec);">{{ m.machine_name }}</div>
+                                    {% endif %}
+                                </td>
+                                <td><span class="badge badge-info" style="font-size:10px;">{{ m.group_name or '—' }}</span></td>
+                                <td style="font-size:11.5px; color:var(--text-sec);">
+                                    {% if m.project_name %}{{ m.project_name }} &gt; {{ m.machine_type }}{% else %}Non affecté{% endif %}
+                                </td>
+                                <td>
+                                    <input type="text" class="form-control mn-ip-inp"
+                                           value="{{ m.ip_address or '' }}"
+                                           data-orig="{{ m.ip_address or '' }}"
+                                           placeholder="Ex: 192.168.1.50"
+                                           style="padding:5px 9px; font-size:12px; font-family:var(--font-mono);"
+                                           oninput="mnMarkRowDirty(this)"
+                                           onkeydown="if(event.key==='Enter'){event.preventDefault(); mnSaveRowBtn(this);}">
+                                </td>
+                                <td>
+                                    <input type="text" class="form-control mn-pc-inp"
+                                           value="{{ m.pc_name or '' }}"
+                                           data-orig="{{ m.pc_name or '' }}"
+                                           placeholder="Ex: PC-TEST-01"
+                                           style="padding:5px 9px; font-size:12px; font-family:var(--font-mono);"
+                                           oninput="mnMarkRowDirty(this)"
+                                           onkeydown="if(event.key==='Enter'){event.preventDefault(); mnSaveRowBtn(this);}">
+                                </td>
+                                <td style="text-align:right; white-space:nowrap;">
+                                    <button type="button" class="btn btn-secondary btn-xs mn-save-btn"
+                                            onclick="mnSaveRowBtn(this)" title="Enregistrer IP et Nom du PC">
+                                        <i class="fa-solid fa-check"></i> Enregistrer
+                                    </button>
+                                    {% if m.is_manual %}
+                                    <button type="button" class="btn btn-danger btn-xs"
+                                            onclick="mnDeleteManual('{{ m.machine_id|e }}', this)" title="Supprimer cette machine manuelle">
+                                        <i class="fa-solid fa-trash"></i>
+                                    </button>
+                                    {% endif %}
+                                </td>
+                            </tr>
+                            {% else %}
+                            <tr><td colspan="6" style="text-align:center; color:var(--text-sec); padding:24px;">Aucune machine enregistrée.</td></tr>
+                            {% endfor %}
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+        </div>
         <div id="panel-pma" class="admin-panel">
             <div class="settings-card">
                 <div class="settings-header">
@@ -6250,6 +6431,186 @@ function prGroupAssign() {
         }
     });
     prPostAssign({ group_name: grp, resp_id: respId }, map);
+}
+
+/* ── IP & PC MACHINES (ADMIN) ──────────────────────────────────────── */
+function mnFlash(msg, ok) {
+    var el = document.getElementById('mn-status-banner');
+    if (!el) return;
+    el.textContent = msg;
+    el.style.display = 'block';
+    el.style.background = ok ? 'var(--success-bg)' : 'var(--danger-bg)';
+    el.style.color = ok ? 'var(--success)' : 'var(--danger)';
+    el.style.border = ok ? '1px solid var(--success-border)' : '1px solid var(--danger-border)';
+    clearTimeout(window.__mnTimer);
+    window.__mnTimer = setTimeout(function() { el.style.display = 'none'; }, 4500);
+}
+
+function mnIsRowDirty(tr) {
+    var ipEl = tr.querySelector('.mn-ip-inp');
+    var pcEl = tr.querySelector('.mn-pc-inp');
+    var ipCur = (ipEl ? ipEl.value : '').trim();
+    var pcCur = (pcEl ? pcEl.value : '').trim();
+    var ipOrig = (ipEl ? (ipEl.getAttribute('data-orig') || '') : '').trim();
+    var pcOrig = (pcEl ? (pcEl.getAttribute('data-orig') || '') : '').trim();
+    return (ipCur !== ipOrig) || (pcCur !== pcOrig);
+}
+
+function mnRefreshDirtyCount() {
+    var cnt = 0;
+    document.querySelectorAll('#mn-table .mn-row').forEach(function(tr) {
+        var dirty = mnIsRowDirty(tr);
+        var btn = tr.querySelector('.mn-save-btn');
+        if (btn) {
+            if (dirty) {
+                btn.classList.remove('btn-secondary');
+                btn.classList.add('btn-primary');
+            } else {
+                btn.classList.remove('btn-primary');
+                btn.classList.add('btn-secondary');
+            }
+        }
+        if (dirty) cnt++;
+    });
+    var cntEl = document.getElementById('mn-dirty-cnt');
+    if (cntEl) cntEl.textContent = cnt;
+}
+
+function mnMarkRowDirty(inp) {
+    if (inp) {
+        var orig = (inp.getAttribute('data-orig') || '').trim();
+        var cur = (inp.value || '').trim();
+        inp.style.borderColor = (cur !== orig) ? 'var(--primary)' : '';
+    }
+    mnRefreshDirtyCount();
+}
+
+function mnFilterRows() {
+    var q = (document.getElementById('mn-search').value || '').trim().toLowerCase();
+    var zVal = document.getElementById('mn-zone-filter').value || 'All';
+    var tVal = document.getElementById('mn-type-filter').value || 'All';
+    var grp = document.getElementById('mn-group-filter').value || 'All';
+    var st = document.getElementById('mn-status-filter').value || 'ALL';
+    var visible = 0;
+    document.querySelectorAll('#mn-table .mn-row').forEach(function(tr) {
+        var matchQ = !q || (tr.getAttribute('data-search') || '').indexOf(q) !== -1;
+        var matchZ = zVal === 'All' || (tr.getAttribute('data-zone') || '') === zVal;
+        var matchT = tVal === 'All' || (tr.getAttribute('data-type') || '') === tVal;
+        var matchG = grp === 'All' || (tr.getAttribute('data-group') || '') === grp;
+        var isCfg = tr.getAttribute('data-configured') === '1';
+        var matchS = st === 'ALL' || (st === 'CONFIGURED' && isCfg) || (st === 'MISSING' && !isCfg);
+        var show = matchQ && matchZ && matchT && matchG && matchS;
+        tr.style.display = show ? '' : 'none';
+        if (show) visible++;
+    });
+    var vb = document.getElementById('mn-visible-badge');
+    if (vb) vb.textContent = visible + ' machine(s)';
+}
+
+function mnCommitRowUi(tr, ipVal, pcVal) {
+    var ipEl = tr.querySelector('.mn-ip-inp');
+    var pcEl = tr.querySelector('.mn-pc-inp');
+    if (ipEl) {
+        ipEl.value = ipVal;
+        ipEl.setAttribute('data-orig', ipVal);
+        ipEl.style.borderColor = '';
+    }
+    if (pcEl) {
+        pcEl.value = pcVal;
+        pcEl.setAttribute('data-orig', pcVal);
+        pcEl.style.borderColor = '';
+    }
+    tr.setAttribute('data-configured', (ipVal || pcVal) ? '1' : '0');
+    var mid = tr.getAttribute('data-machine-id') || '';
+    var grp = tr.getAttribute('data-group') || '';
+    var z = tr.getAttribute('data-zone') || '';
+    var tp = tr.getAttribute('data-type') || '';
+    tr.setAttribute('data-search', (mid + ' ' + grp + ' ' + z + ' ' + tp + ' ' + ipVal + ' ' + pcVal).toLowerCase());
+}
+
+async function mnSaveRowBtn(el) {
+    var tr = el.closest ? el.closest('tr.mn-row') : null;
+    if (!tr) return;
+    var mid = tr.getAttribute('data-machine-id');
+    var ipVal = (tr.querySelector('.mn-ip-inp').value || '').trim();
+    var pcVal = (tr.querySelector('.mn-pc-inp').value || '').trim();
+    try {
+        var res = await fetch("{{ url_for('admin_machine_network') }}", {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json', 'X-Requested-With': 'XMLHttpRequest' },
+            body: JSON.stringify({ machine_id: mid, ip_address: ipVal, pc_name: pcVal })
+        });
+        var data = await res.json();
+        if (res.ok && data.success) {
+            mnCommitRowUi(tr, ipVal, pcVal);
+            mnRefreshDirtyCount();
+            mnFlash(data.message || 'Enregistré.', true);
+        } else {
+            mnFlash(data.message || 'Erreur lors de la mise à jour.', false);
+        }
+    } catch (e) {
+        mnFlash('Erreur réseau lors de l\'enregistrement.', false);
+    }
+}
+
+async function mnSaveAllDirty() {
+    var items = [];
+    var rows = [];
+    document.querySelectorAll('#mn-table .mn-row').forEach(function(tr) {
+        if (!mnIsRowDirty(tr)) return;
+        rows.push(tr);
+        items.push({
+            machine_id: tr.getAttribute('data-machine-id'),
+            ip_address: (tr.querySelector('.mn-ip-inp').value || '').trim(),
+            pc_name: (tr.querySelector('.mn-pc-inp').value || '').trim()
+        });
+    });
+    if (!items.length) {
+        mnFlash('Aucune ligne modifiée à enregistrer.', false);
+        return;
+    }
+    try {
+        var res = await fetch("{{ url_for('admin_machine_network') }}", {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json', 'X-Requested-With': 'XMLHttpRequest' },
+            body: JSON.stringify({ items: items })
+        });
+        var data = await res.json();
+        if (res.ok && data.success) {
+            rows.forEach(function(tr, idx) {
+                mnCommitRowUi(tr, items[idx].ip_address, items[idx].pc_name);
+            });
+            mnRefreshDirtyCount();
+            mnFlash(data.message || 'Modifications enregistrées.', true);
+        } else {
+            mnFlash(data.message || 'Erreur lors de l\'enregistrement groupé.', false);
+        }
+    } catch (e) {
+        mnFlash('Erreur réseau lors de l\'enregistrement.', false);
+    }
+}
+
+async function mnDeleteManual(machineId, btnEl) {
+    if (!confirm('Supprimer définitivement la machine manuelle « ' + machineId + ' » ?')) return;
+    try {
+        var res = await fetch("{{ url_for('admin_machine_manual_delete') }}", {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json', 'X-Requested-With': 'XMLHttpRequest' },
+            body: JSON.stringify({ machine_id: machineId })
+        });
+        var data = await res.json();
+        if (res.ok && data.success) {
+            var tr = btnEl && btnEl.closest ? btnEl.closest('tr.mn-row') : null;
+            if (tr && tr.parentNode) tr.parentNode.removeChild(tr);
+            mnFilterRows();
+            mnRefreshDirtyCount();
+            mnFlash(data.message || 'Machine supprimée.', true);
+        } else {
+            mnFlash(data.message || 'Suppression impossible.', false);
+        }
+    } catch (e) {
+        mnFlash('Erreur réseau lors de la suppression.', false);
+    }
 }
 </script>
 {% endblock %}

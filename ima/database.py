@@ -200,13 +200,16 @@ class IMADatabase:
             except Exception:
                 pass
 
-            # Migration: Add hierarchy, SAP link, and preventive responsible columns to machines (MySQL + SQLite safe)
+            # Migration: Add hierarchy, SAP link, preventive responsible, network/PC, and manual flag columns to machines (MySQL + SQLite safe)
             for col_def in (
                 "project_name VARCHAR(150) DEFAULT ''",
                 "machine_type VARCHAR(100) DEFAULT ''",
                 "sap_code VARCHAR(100) DEFAULT ''",
                 "preventive_resp_id INTEGER DEFAULT NULL",
                 "preventive_resp_name VARCHAR(150) DEFAULT ''",
+                "ip_address VARCHAR(100) DEFAULT ''",
+                "pc_name VARCHAR(150) DEFAULT ''",
+                "is_manual INTEGER DEFAULT 0",
             ):
                 try:
                     conn.execute(f"ALTER TABLE machines ADD COLUMN {col_def}")
@@ -338,11 +341,11 @@ class IMADatabase:
                         machine_name = excluded.machine_name
                 """, machines)
 
-                # Step 2 — delete any machine NOT in the new list
+                # Step 2 — delete any Excel-synced machine NOT in the new list (preserve manually created machines)
                 placeholders = ','.join('?' * len(machines))
                 keep_ids = [m['machine_id'] for m in machines]
                 result = conn.execute(
-                    f"DELETE FROM machines WHERE machine_id NOT IN ({placeholders})",
+                    f"DELETE FROM machines WHERE (is_manual IS NULL OR is_manual = 0) AND machine_id NOT IN ({placeholders})",
                     keep_ids
                 )
                 deleted_count[0] = result.rowcount
@@ -396,9 +399,11 @@ class IMADatabase:
         sql = """SELECT * FROM machines WHERE (
                     machine_id   LIKE ? OR
                     machine_name LIKE ? OR
-                    group_name   LIKE ?
+                    group_name   LIKE ? OR
+                    COALESCE(ip_address, '') LIKE ? OR
+                    COALESCE(pc_name, '')    LIKE ?
                  )"""
-        params = [q, q, q]
+        params = [q, q, q, q, q]
         if group and group != "TOUS LES GROUPES":
             sql += " AND group_name = ?"
             params.append(group)
@@ -1887,6 +1892,127 @@ class IMADatabase:
                     updated[0] = cur.rowcount or 0
         self._retry_write(_do)
         return updated[0]
+
+    def set_machine_network_info(self, machine_id: str, ip_address: str = "", pc_name: str = "") -> bool:
+        """Sets or clears the IP address and PC name for a machine."""
+        mid = (machine_id or "").strip()
+        if not mid:
+            return False
+        ip_val = (ip_address or "").strip()
+        pc_val = (pc_name or "").strip()
+        updated = [False]
+        def _do():
+            with self._conn() as conn:
+                cur = conn.execute(
+                    "UPDATE machines SET ip_address = ?, pc_name = ? WHERE machine_id = ?",
+                    (ip_val, pc_val, mid)
+                )
+                updated[0] = (cur.rowcount or 0) > 0
+        self._retry_write(_do)
+        return updated[0]
+
+    def bulk_set_machine_network_info(self, items: list[dict]) -> int:
+        """Updates IP address and PC name for multiple machines in a single transaction."""
+        cleaned = []
+        for item in (items or []):
+            mid = str(item.get("machine_id") or "").strip()
+            if not mid:
+                continue
+            cleaned.append((
+                str(item.get("ip_address") or "").strip(),
+                str(item.get("pc_name") or "").strip(),
+                mid,
+            ))
+        if not cleaned:
+            return 0
+        updated = [0]
+        def _do():
+            with self._conn() as conn:
+                for ip_val, pc_val, mid in cleaned:
+                    cur = conn.execute(
+                        "UPDATE machines SET ip_address = ?, pc_name = ? WHERE machine_id = ?",
+                        (ip_val, pc_val, mid)
+                    )
+                    updated[0] += (cur.rowcount or 0)
+        self._retry_write(_do)
+        return updated[0]
+
+    def save_manual_machine(
+        self,
+        machine_id: str,
+        machine_name: str = "",
+        group_name: str = "",
+        project_name: str = "",
+        machine_type: str = "",
+        ip_address: str = "",
+        pc_name: str = "",
+        preventive_resp_id: Optional[int] = None,
+        preventive_resp_name: str = "",
+    ) -> bool:
+        """Admin: manually insert or update a machine with optional Zone, Type, Group, IP, PC name, and responsible."""
+        mid = (machine_id or "").strip()
+        if not mid:
+            return False
+        mname = (machine_name or "").strip() or mid
+        grp = (group_name or "").strip() or "Général"
+        z = (project_name or "").strip()
+        t = (machine_type or "").strip()
+        ip_val = (ip_address or "").strip()
+        pc_val = (pc_name or "").strip()
+        rid = int(preventive_resp_id) if preventive_resp_id not in (None, "", 0, "0") else None
+        rname = (preventive_resp_name or "").strip() if rid else ""
+        now_s = datetime.datetime.now().isoformat()
+
+        def _do():
+            with self._conn() as conn:
+                if z:
+                    conn.execute(
+                        "INSERT INTO hierarchy_zones (name, created_at) VALUES (?, ?) ON CONFLICT(name) DO NOTHING",
+                        (z, now_s),
+                    )
+                if z and t:
+                    conn.execute(
+                        "INSERT INTO hierarchy_types (zone_name, type_name, created_at) VALUES (?, ?, ?) ON CONFLICT(zone_name, type_name) DO NOTHING",
+                        (z, t, now_s),
+                    )
+                conn.execute(
+                    """
+                    INSERT INTO machines (
+                        group_name, machine_id, machine_name,
+                        project_name, machine_type, ip_address, pc_name,
+                        preventive_resp_id, preventive_resp_name, is_manual
+                    )
+                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 1)
+                    ON CONFLICT(machine_id) DO UPDATE SET
+                        group_name = excluded.group_name,
+                        machine_name = excluded.machine_name,
+                        project_name = CASE WHEN excluded.project_name != '' THEN excluded.project_name ELSE machines.project_name END,
+                        machine_type = CASE WHEN excluded.machine_type != '' THEN excluded.machine_type ELSE machines.machine_type END,
+                        ip_address = excluded.ip_address,
+                        pc_name = excluded.pc_name,
+                        preventive_resp_id = CASE WHEN excluded.preventive_resp_id IS NOT NULL THEN excluded.preventive_resp_id ELSE machines.preventive_resp_id END,
+                        preventive_resp_name = CASE WHEN excluded.preventive_resp_id IS NOT NULL THEN excluded.preventive_resp_name ELSE machines.preventive_resp_name END
+                    """,
+                    (grp, mid, mname, z, t, ip_val, pc_val, rid, rname),
+                )
+        self._retry_write(_do)
+        return True
+
+    def delete_manual_machine(self, machine_id: str) -> bool:
+        """Deletes a manually added machine (is_manual = 1) while protecting Excel-synced machines."""
+        mid = (machine_id or "").strip()
+        if not mid:
+            return False
+        deleted = [False]
+        def _do():
+            with self._conn() as conn:
+                cur = conn.execute(
+                    "DELETE FROM machines WHERE machine_id = ? AND is_manual = 1",
+                    (mid,)
+                )
+                deleted[0] = (cur.rowcount or 0) > 0
+        self._retry_write(_do)
+        return deleted[0]
 
     # ──────────────────────────────────────────────────────────────────
     #  IN-APP WEB NOTIFICATIONS (BROADCAST TO ALL ACTIVE USERS)

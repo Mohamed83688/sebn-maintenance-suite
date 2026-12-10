@@ -39,6 +39,31 @@
     {% endif %}
 </div>
 
+<!-- Adresse IP & Nom du PC Banner -->
+<div class="glass-card animate-up" style="margin-bottom:20px; padding:14px 20px; display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:12px;">
+    <div style="display:flex; align-items:center; gap:12px;">
+        <div style="width:40px; height:40px; border-radius:10px; background:{% if machine.ip_address or machine.pc_name %}#EFF6FF; color:#1D4ED8; border:1px solid #BFDBFE{% else %}#F1F5F9; color:#64748B; border:1px solid #CBD5E1{% endif %}; display:flex; align-items:center; justify-content:center; font-size:16px;">
+            <i class="fa-solid fa-desktop"></i>
+        </div>
+        <div>
+            <div style="font-size:11px; font-weight:700; text-transform:uppercase; letter-spacing:0.7px; color:var(--text-sec);">Configuration Réseau &amp; Poste PC</div>
+            <div style="font-size:14.5px; font-weight:800; color:var(--text); display:flex; flex-wrap:wrap; gap:14px; margin-top:2px;">
+                <span><i class="fa-solid fa-network-wired" style="color:var(--primary); font-size:12px;"></i> IP : <span style="font-family:var(--font-mono);">{{ machine.ip_address or 'Non renseignée' }}</span></span>
+                <span><i class="fa-solid fa-computer" style="color:var(--primary); font-size:12px;"></i> Nom PC : <span style="font-family:var(--font-mono);">{{ machine.pc_name or 'Non renseigné' }}</span></span>
+            </div>
+        </div>
+    </div>
+    {% if is_admin %}
+    <form method="POST" action="{{ url_for('admin_machine_network') }}" style="display:flex; gap:8px; align-items:center; flex-wrap:wrap;">
+        <input type="hidden" name="machine_id" value="{{ machine.machine_id }}">
+        <input type="hidden" name="next" value="{{ url_for('machine_detail', machine_id=machine.machine_id) }}">
+        <input type="text" name="ip_address" value="{{ machine.ip_address or '' }}" class="form-control" placeholder="Adresse IP (ex: 192.168.1.50)" style="width:185px; padding:6px 10px; font-size:12.5px; font-family:var(--font-mono);">
+        <input type="text" name="pc_name" value="{{ machine.pc_name or '' }}" class="form-control" placeholder="Nom du PC (ex: PC-TEST-01)" style="width:185px; padding:6px 10px; font-size:12.5px; font-family:var(--font-mono);">
+        <button type="submit" class="btn btn-primary btn-sm"><i class="fa-solid fa-check"></i> Enregistrer</button>
+    </form>
+    {% endif %}
+</div>
+
 <!-- KPIs -->
 <div class="kpi-grid kpi-grid-3 stagger mb-6">
     <div class="glass-card kpi-card">

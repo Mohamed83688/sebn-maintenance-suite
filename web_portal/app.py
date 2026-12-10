@@ -5107,6 +5107,129 @@ def admin_machine_preventive_responsible():
     return redirect(next_url if next_url.startswith('/') else url_for('admin') + '#preventive-resp')
 
 
+@app.route('/admin/machines/network', methods=['POST'])
+@admin_required
+def admin_machine_network():
+    data = request.get_json(silent=True) if request.is_json else request.form
+    next_url = str(data.get('next', '') or '').strip()
+
+    if request.is_json and isinstance(data.get('items'), list):
+        items = data.get('items') or []
+        updated = ima_db.bulk_set_machine_network_info(items)
+        msg = f"Adresse IP et Nom du PC enregistrés sur {updated} machine(s)."
+        return jsonify({'success': True, 'message': msg, 'updated_count': updated})
+
+    machine_id = str(data.get('machine_id', '') or '').strip()
+    ip_address = str(data.get('ip_address', '') or '').strip()
+    pc_name    = str(data.get('pc_name', '') or '').strip()
+
+    if not machine_id:
+        if _wants_json_response():
+            return jsonify({'success': False, 'message': "L'identifiant de la machine est obligatoire."}), 400
+        flash("L'identifiant de la machine est obligatoire.", "danger")
+        return redirect(next_url if next_url.startswith('/') else url_for('admin') + '#machines-network')
+
+    ok = ima_db.set_machine_network_info(machine_id, ip_address=ip_address, pc_name=pc_name)
+    msg = (
+        f"Configuration réseau enregistrée pour « {machine_id} »."
+        if ok else f"Machine « {machine_id} » introuvable."
+    )
+    if _wants_json_response():
+        return jsonify({
+            'success': ok,
+            'message': msg,
+            'machine_id': machine_id,
+            'ip_address': ip_address,
+            'pc_name': pc_name,
+        }), 200 if ok else 404
+    flash(msg, "success" if ok else "danger")
+    return redirect(next_url if next_url.startswith('/') else url_for('admin') + '#machines-network')
+
+
+@app.route('/admin/machines/manual/save', methods=['POST'])
+@admin_required
+def admin_machine_manual_save():
+    data = request.get_json(silent=True) if request.is_json else request.form
+    machine_id   = str(data.get('machine_id', '') or '').strip()
+    machine_name = str(data.get('machine_name', '') or '').strip()
+    group_name   = str(data.get('group_name', '') or '').strip() or 'Général'
+    zone_name    = str(data.get('zone_name', '') or data.get('project_name', '') or '').strip()
+    machine_type = str(data.get('machine_type', '') or '').strip()
+    ip_address   = str(data.get('ip_address', '') or '').strip()
+    pc_name      = str(data.get('pc_name', '') or '').strip()
+    resp_raw     = str(data.get('preventive_resp_id', '') or '').strip()
+    next_url     = str(data.get('next', '') or '').strip()
+
+    if not machine_id:
+        if _wants_json_response():
+            return jsonify({'success': False, 'message': "L'identifiant de la machine (ID) est obligatoire."}), 400
+        flash("L'identifiant de la machine (ID) est obligatoire.", "danger")
+        return redirect(next_url if next_url.startswith('/') else url_for('admin') + '#machines-network')
+
+    resp_id = None
+    resp_name = ''
+    if resp_raw and resp_raw not in ('0', 'none', 'None'):
+        try:
+            rid = int(resp_raw)
+            u_obj = user_mgr.get_user_by_id(rid)
+            if u_obj:
+                resp_id = rid
+                resp_name = str(u_obj.get('name') or u_obj.get('username') or '').strip()
+        except (TypeError, ValueError):
+            resp_id = None
+
+    ok = ima_db.save_manual_machine(
+        machine_id=machine_id,
+        machine_name=machine_name,
+        group_name=group_name,
+        project_name=zone_name,
+        machine_type=machine_type,
+        ip_address=ip_address,
+        pc_name=pc_name,
+        preventive_resp_id=resp_id,
+        preventive_resp_name=resp_name,
+    )
+    msg = (
+        f"Machine « {machine_id} » enregistrée (IP : {ip_address or '—'} | PC : {pc_name or '—'})."
+        if ok else "Erreur lors de l'enregistrement de la machine."
+    )
+    if _wants_json_response():
+        return jsonify({
+            'success': ok,
+            'message': msg,
+            'machine': {
+                'machine_id': machine_id,
+                'machine_name': machine_name or machine_id,
+                'group_name': group_name,
+                'project_name': zone_name,
+                'machine_type': machine_type,
+                'ip_address': ip_address,
+                'pc_name': pc_name,
+                'preventive_resp_id': resp_id,
+                'preventive_resp_name': resp_name,
+            },
+        }), 200 if ok else 400
+    flash(msg, "success" if ok else "danger")
+    return redirect(next_url if next_url.startswith('/') else url_for('admin') + '#machines-network')
+
+
+@app.route('/admin/machines/manual/delete', methods=['POST'])
+@admin_required
+def admin_machine_manual_delete():
+    data = request.get_json(silent=True) if request.is_json else request.form
+    machine_id = str(data.get('machine_id', '') or '').strip()
+    next_url   = str(data.get('next', '') or '').strip()
+    ok = ima_db.delete_manual_machine(machine_id)
+    msg = (
+        f"Machine manuelle « {machine_id} » supprimée."
+        if ok else f"Machine « {machine_id} » introuvable ou synchronisée depuis Excel (non supprimable)."
+    )
+    if _wants_json_response():
+        return jsonify({'success': ok, 'message': msg}), 200 if ok else 400
+    flash(msg, "warning" if ok else "danger")
+    return redirect(next_url if next_url.startswith('/') else url_for('admin') + '#machines-network')
+
+
 @app.route('/admin/hierarchy/machine/save', methods=['POST'])
 @admin_required
 def admin_hierarchy_machine_save():
@@ -5128,6 +5251,12 @@ def admin_hierarchy_machine_save():
         ok = ima_db.update_single_machine_hierarchy(machine_id, zone_name, machine_type, group_name=group_name)
         if ok and group_name:
             ima_db.add_hierarchy_type(zone_name, machine_type)
+
+    if 'ip_address' in data or 'pc_name' in data:
+        existing_m = next((m for m in ima_db.get_all_machines() if m['machine_id'] == machine_id), {})
+        ip_val = str(data.get('ip_address') if 'ip_address' in data else (existing_m.get('ip_address') or '')).strip()
+        pc_val = str(data.get('pc_name') if 'pc_name' in data else (existing_m.get('pc_name') or '')).strip()
+        ima_db.set_machine_network_info(machine_id, ip_address=ip_val, pc_name=pc_val)
 
     if 'preventive_resp_id' in data:
         r_raw = str(data.get('preventive_resp_id', '') or '').strip()
