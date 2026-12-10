@@ -531,22 +531,23 @@
 
         /* TOP NAVBAR */
         .topnav {
-            height: 66px;
+            min-height: 66px;
             display: flex;
             align-items: center;
             justify-content: space-between;
-            padding: 0 32px;
+            flex-wrap: wrap;
+            padding: 8px 32px;
             background: rgba(255,255,255,0.97);
             backdrop-filter: blur(16px);
             -webkit-backdrop-filter: blur(16px);
             border-bottom: 1px solid var(--border);
             position: sticky; top: 0; z-index: 100;
-            gap: 16px; width: 100%; min-width: 0;
+            gap: 10px 16px; width: 100%; min-width: 0;
             box-shadow: 0 1px 8px rgba(46,0,139,0.05);
         }
 
-        .topnav-left { display: flex; align-items: center; gap: 16px; min-width: 0; flex: 1; }
-        .topnav-right { display: flex; align-items: center; gap: 10px; flex-shrink: 0; }
+        .topnav-left { display: flex; align-items: center; gap: 16px; min-width: 180px; flex: 1 1 220px; }
+        .topnav-right { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; justify-content: flex-end; max-width: 100%; flex: 0 1 auto; }
 
         .page-breadcrumb { min-width: 0; overflow: hidden; }
         .page-breadcrumb h2 {

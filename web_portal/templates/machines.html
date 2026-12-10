@@ -3,19 +3,7 @@
 {% block page_title %}Parc Machines &amp; Équipements{% endblock %}
 {% block page_subtitle %}{{ machines|length }} machines référencées au total{% endblock %}
 
-{% block topbar_actions %}
-{% if is_admin %}
-<a href="{{ url_for('admin') }}#hierarchy" class="btn btn-secondary btn-sm" style="display:inline-flex; align-items:center; gap:6px; padding:6px 14px; border-radius:6px; font-weight:600; text-decoration:none;">
-    <i class="fa-solid fa-layer-group"></i> Gérer Zones &amp; Types
-</a>
-{% endif %}
-<a href="{{ url_for('machines_sync_pma') }}" class="btn btn-primary btn-sm" style="display:inline-flex; align-items:center; gap:6px; background:#2563EB; color:#fff; padding:6px 14px; border-radius:6px; font-weight:600; text-decoration:none;">
-    <i class="fa-solid fa-arrows-rotate"></i> Synchroniser Planning PMA
-</a>
-<button class="btn btn-secondary btn-sm" onclick="document.getElementById('import-modal').classList.add('open')" style="display:inline-flex; align-items:center; gap:6px; padding:6px 14px; border-radius:6px; font-weight:600; cursor:pointer;">
-    <i class="fa-solid fa-file-excel"></i> Importer Fichier Excel
-</button>
-{% endblock %}
+{% block topbar_actions %}{% endblock %}
 
 {% block extra_css %}
 <style>
@@ -147,8 +135,13 @@ html.theme-mercedes .machine-card:hover {
                 </a>
                 {% endif %}
                 <div style="margin-left:auto; display:flex; gap:8px; flex-wrap:wrap;">
-                    <a href="{{ url_for('machines_sync_pma') }}" class="btn btn-primary btn-sm" style="display:inline-flex; align-items:center; gap:6px; background:#2563EB; color:#fff; padding:7px 14px; border-radius:var(--radius-sm); font-weight:600; text-decoration:none;">
-                        <i class="fa-solid fa-arrows-rotate"></i> Synchroniser Planning PMA
+                    {% if is_admin %}
+                    <a href="{{ url_for('admin') }}#hierarchy" class="btn btn-secondary btn-sm" style="display:inline-flex; align-items:center; gap:6px; padding:7px 13px; border-radius:var(--radius-sm); font-weight:600; text-decoration:none;">
+                        <i class="fa-solid fa-layer-group"></i> Zones &amp; Types
+                    </a>
+                    {% endif %}
+                    <a href="{{ url_for('machines_sync_pma') }}" class="btn btn-primary btn-sm" style="display:inline-flex; align-items:center; gap:6px; padding:7px 14px; border-radius:var(--radius-sm); font-weight:600; text-decoration:none;">
+                        <i class="fa-solid fa-arrows-rotate"></i> Synchroniser PMA
                     </a>
                     <button type="button" class="btn btn-secondary btn-sm" onclick="document.getElementById('import-modal').classList.add('open')" style="display:inline-flex; align-items:center; gap:6px; padding:7px 14px; border-radius:var(--radius-sm); font-weight:600; cursor:pointer;">
                         <i class="fa-solid fa-file-excel"></i> Importer Excel
