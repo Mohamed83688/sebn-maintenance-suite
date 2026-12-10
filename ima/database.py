@@ -200,11 +200,13 @@ class IMADatabase:
             except Exception:
                 pass
 
-            # Migration: Add hierarchy and SAP link columns to machines (MySQL + SQLite safe)
+            # Migration: Add hierarchy, SAP link, and preventive responsible columns to machines (MySQL + SQLite safe)
             for col_def in (
                 "project_name VARCHAR(150) DEFAULT ''",
                 "machine_type VARCHAR(100) DEFAULT ''",
                 "sap_code VARCHAR(100) DEFAULT ''",
+                "preventive_resp_id INTEGER DEFAULT NULL",
+                "preventive_resp_name VARCHAR(150) DEFAULT ''",
             ):
                 try:
                     conn.execute(f"ALTER TABLE machines ADD COLUMN {col_def}")
@@ -1839,6 +1841,47 @@ class IMADatabase:
                     conn.execute("UPDATE machines SET project_name = ?, machine_type = ? WHERE machine_id = ?", (z, t, mid))
         self._retry_write(_do)
         return True
+
+    def set_machine_preventive_responsible(self, machine_id: str, resp_id: Optional[int], resp_name: str) -> bool:
+        """Assigns or clears the technician/user responsible for preventive maintenance on a machine."""
+        mid = (machine_id or "").strip()
+        if not mid:
+            return False
+        rid = int(resp_id) if resp_id not in (None, "", 0, "0") else None
+        rname = (resp_name or "").strip() if rid else ""
+        def _do():
+            with self._conn() as conn:
+                conn.execute(
+                    "UPDATE machines SET preventive_resp_id = ?, preventive_resp_name = ? WHERE machine_id = ?",
+                    (rid, rname, mid)
+                )
+        self._retry_write(_do)
+        return True
+
+    def bulk_set_preventive_responsible(self, machine_ids: list[str], resp_id: Optional[int], resp_name: str, group_name: str = "") -> int:
+        """Bulk assigns/clears preventive responsible technician for selected machine IDs or an entire group."""
+        rid = int(resp_id) if resp_id not in (None, "", 0, "0") else None
+        rname = (resp_name or "").strip() if rid else ""
+        ids = [str(x).strip() for x in (machine_ids or []) if str(x or "").strip()]
+        grp = (group_name or "").strip()
+        updated = [0]
+        def _do():
+            with self._conn() as conn:
+                if ids:
+                    ph = ",".join("?" for _ in ids)
+                    cur = conn.execute(
+                        f"UPDATE machines SET preventive_resp_id = ?, preventive_resp_name = ? WHERE machine_id IN ({ph})",
+                        [rid, rname] + ids
+                    )
+                    updated[0] = cur.rowcount or len(ids)
+                elif grp and grp != "All":
+                    cur = conn.execute(
+                        "UPDATE machines SET preventive_resp_id = ?, preventive_resp_name = ? WHERE group_name = ?",
+                        (rid, rname, grp)
+                    )
+                    updated[0] = cur.rowcount or 0
+        self._retry_write(_do)
+        return updated[0]
 
     # ──────────────────────────────────────────────────────────────────
     #  IN-APP WEB NOTIFICATIONS (BROADCAST TO ALL ACTIVE USERS)

@@ -13,6 +13,32 @@
 {% endblock %}
 
 {% block content %}
+<!-- Responsable Préventif Banner -->
+<div class="glass-card animate-up" style="margin-bottom:20px; padding:14px 20px; display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:12px;">
+    <div style="display:flex; align-items:center; gap:12px;">
+        <div style="width:40px; height:40px; border-radius:10px; background:{% if machine.preventive_resp_name %}#ECFDF5; color:#047857; border:1px solid #A7F3D0{% else %}#F1F5F9; color:#64748B; border:1px solid #CBD5E1{% endif %}; display:flex; align-items:center; justify-content:center; font-size:16px;">
+            <i class="fa-solid fa-user-shield"></i>
+        </div>
+        <div>
+            <div style="font-size:11px; font-weight:700; text-transform:uppercase; letter-spacing:0.7px; color:var(--text-sec);">Technicien / Utilisateur Responsable Préventif</div>
+            <div style="font-size:15px; font-weight:800; color:var(--text);">{{ machine.preventive_resp_name or 'Non assigné' }}</div>
+        </div>
+    </div>
+    {% if is_admin %}
+    <form method="POST" action="{{ url_for('admin_machine_preventive_responsible') }}" style="display:flex; gap:8px; align-items:center; flex-wrap:wrap;">
+        <input type="hidden" name="machine_id" value="{{ machine.machine_id }}">
+        <input type="hidden" name="next" value="{{ url_for('machine_detail', machine_id=machine.machine_id) }}">
+        <select name="resp_id" class="form-control" style="min-width:210px; padding:6px 10px; font-size:12.5px;">
+            <option value="">— Non assigné —</option>
+            {% for c in preventive_candidates %}
+            <option value="{{ c.id }}" {% if machine.preventive_resp_id == c.id %}selected{% endif %}>{{ c.name }} ({{ c.role }})</option>
+            {% endfor %}
+        </select>
+        <button type="submit" class="btn btn-primary btn-sm"><i class="fa-solid fa-check"></i> Enregistrer</button>
+    </form>
+    {% endif %}
+</div>
+
 <!-- KPIs -->
 <div class="kpi-grid kpi-grid-3 stagger mb-6">
     <div class="glass-card kpi-card">

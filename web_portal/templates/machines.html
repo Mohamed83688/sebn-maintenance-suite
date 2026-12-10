@@ -102,6 +102,17 @@ html.theme-mercedes .machine-card:hover {
 .machine-stat-val { font-size: 21px; font-weight: 900; color: var(--primary); font-family: var(--font-display); line-height: 1.15; }
 .machine-stat-lbl { font-size: 10px; color: var(--text-sec); text-transform: uppercase; letter-spacing: 0.65px; font-weight: 700; margin-top: 3px; }
 .machine-actions { display: flex; gap: 8px; }
+.mach-resp-strip {
+    display: flex; align-items: center; gap: 8px;
+    padding: 8px 11px; border-radius: 9px;
+    font-size: 12px; font-weight: 600;
+}
+.mach-resp-strip.assigned {
+    background: #ECFDF5; border: 1.5px solid #6EE7B7; color: #065F46;
+}
+.mach-resp-strip.unassigned {
+    background: #F8FAFC; border: 1px dashed #CBD5E1; color: #64748B;
+}
 </style>
 {% endblock %}
 
@@ -126,10 +137,17 @@ html.theme-mercedes .machine-card:hover {
                     <option value="{{ g }}" {% if current_group==g %}selected{% endif %}>{{ g }}</option>
                     {% endfor %}
                 </select>
+                <select name="resp" class="form-control" style="width:auto; min-width:185px;">
+                    <option value="All" {% if current_resp=='All' %}selected{% endif %}>Tous responsables PMA</option>
+                    <option value="UNASSIGNED" {% if current_resp=='UNASSIGNED' %}selected{% endif %}>Sans responsable</option>
+                    {% for c in preventive_candidates %}
+                    <option value="{{ c.id }}" {% if current_resp|string == c.id|string %}selected{% endif %}>Resp. : {{ c.name }}</option>
+                    {% endfor %}
+                </select>
                 <button type="submit" class="btn btn-primary btn-sm">
                     <i class="fa-solid fa-filter"></i> Filtrer
                 </button>
-                {% if current_search or current_group != 'All' or (hierarchy and hierarchy.has_filter) %}
+                {% if current_search or current_group != 'All' or (current_resp and current_resp != 'All') or (hierarchy and hierarchy.has_filter) %}
                 <a href="{{ url_for('machines') }}" style="font-size:12px; color:var(--text-sec); text-decoration:none; font-weight:500;">
                     <i class="fa-solid fa-xmark"></i> Réinitialiser
                 </a>
@@ -198,6 +216,16 @@ html.theme-mercedes .machine-card:hover {
             {% endif %}
         </div>
 
+        <div class="mach-resp-strip {% if m.preventive_resp_name %}assigned{% else %}unassigned{% endif %}">
+            {% if m.preventive_resp_name %}
+            <i class="fa-solid fa-user-shield" style="font-size:13px;"></i>
+            <span>Resp. Préventif : <strong>{{ m.preventive_resp_name }}</strong></span>
+            {% else %}
+            <i class="fa-regular fa-user" style="font-size:13px;"></i>
+            <span>Resp. Préventif : Non assigné</span>
+            {% endif %}
+        </div>
+
         <div class="machine-desc">
             {{ (m.description or 'Aucune description fournie.')[:80] }}{% if (m.description or '')|length > 80 %}…{% endif %}
         </div>
@@ -222,8 +250,8 @@ html.theme-mercedes .machine-card:hover {
             </a>
             {% if is_admin %}
             <button type="button" class="btn btn-secondary btn-sm"
-                    onclick="openMachineHierModal('{{ m.machine_id|e }}', '{{ (m.project_name or '')|e }}', '{{ (m.machine_type or '')|e }}', '{{ (m.group_name or '')|e }}')"
-                    title="Modifier Zone / Type / Groupe">
+                    onclick="openMachineHierModal('{{ m.machine_id|e }}', '{{ (m.project_name or '')|e }}', '{{ (m.machine_type or '')|e }}', '{{ (m.group_name or '')|e }}', '{{ m.preventive_resp_id or '' }}')"
+                    title="Modifier Zone / Type / Groupe / Responsable">
                 <i class="fa-solid fa-pen"></i>
             </button>
             {% endif %}
@@ -261,22 +289,31 @@ html.theme-mercedes .machine-card:hover {
 <div class="modal-overlay" id="edit-machine-hier-modal">
     <div class="modal-box" style="max-width:460px;">
         <div class="modal-close" onclick="document.getElementById('edit-machine-hier-modal').classList.remove('open')"><i class="fa-solid fa-xmark"></i></div>
-        <h3 style="margin-bottom:4px; font-size:16px; font-weight:800; color:var(--text);">Modifier Zone, Type &amp; Groupe</h3>
+        <h3 style="margin-bottom:4px; font-size:16px; font-weight:800; color:var(--text);">Modifier Zone, Type &amp; Responsable</h3>
         <p style="font-size:12px; color:var(--text-sec); margin-bottom:16px;">Machine : <strong id="emh-title" style="font-family:monospace; color:var(--primary);"></strong></p>
         <form method="POST" action="{{ url_for('admin_hierarchy_machine_save') }}">
             <input type="hidden" name="machine_id" id="emh-machine-id">
             <input type="hidden" name="next" value="{{ request.full_path if request.query_string else request.path }}">
             <div class="form-group" style="margin-bottom:12px;">
-                <label class="form-label" style="display:block; margin-bottom:5px; font-weight:700; font-size:12px;">Zone / Projet *</label>
-                <input type="text" name="zone_name" id="emh-zone" list="mach-zones-dl" class="form-control" required>
+                <label class="form-label" style="display:block; margin-bottom:5px; font-weight:700; font-size:12px;">Zone / Projet</label>
+                <input type="text" name="zone_name" id="emh-zone" list="mach-zones-dl" class="form-control">
             </div>
             <div class="form-group" style="margin-bottom:12px;">
-                <label class="form-label" style="display:block; margin-bottom:5px; font-weight:700; font-size:12px;">Type de Machine *</label>
-                <input type="text" name="machine_type" id="emh-type" list="mach-types-dl" class="form-control" required>
+                <label class="form-label" style="display:block; margin-bottom:5px; font-weight:700; font-size:12px;">Type de Machine</label>
+                <input type="text" name="machine_type" id="emh-type" list="mach-types-dl" class="form-control">
             </div>
-            <div class="form-group" style="margin-bottom:18px;">
+            <div class="form-group" style="margin-bottom:12px;">
                 <label class="form-label" style="display:block; margin-bottom:5px; font-weight:700; font-size:12px;">Groupe</label>
                 <input type="text" name="group_name" id="emh-group" list="mach-groups-dl" class="form-control">
+            </div>
+            <div class="form-group" style="margin-bottom:18px;">
+                <label class="form-label" style="display:block; margin-bottom:5px; font-weight:700; font-size:12px;"><i class="fa-solid fa-user-shield" style="color:var(--primary);"></i> Technicien / Utilisateur Responsable Préventif</label>
+                <select name="preventive_resp_id" id="emh-resp" class="form-control">
+                    <option value="">— Non assigné —</option>
+                    {% for c in preventive_candidates %}
+                    <option value="{{ c.id }}">{{ c.name }} ({{ c.role }}{% if c.shift %} · Shift {{ c.shift }}{% endif %})</option>
+                    {% endfor %}
+                </select>
             </div>
             <div style="display:flex; gap:10px; justify-content:flex-end;">
                 <button type="button" class="btn btn-secondary" onclick="document.getElementById('edit-machine-hier-modal').classList.remove('open')">Annuler</button>
@@ -291,12 +328,14 @@ html.theme-mercedes .machine-card:hover {
     </div>
 </div>
 <script>
-function openMachineHierModal(mid, zone, mtype, grp) {
+function openMachineHierModal(mid, zone, mtype, grp, respId) {
     document.getElementById('emh-machine-id').value = mid;
     document.getElementById('emh-title').textContent = mid;
     document.getElementById('emh-zone').value = zone || '';
     document.getElementById('emh-type').value = mtype || '';
     document.getElementById('emh-group').value = grp || '';
+    var rSel = document.getElementById('emh-resp');
+    if (rSel) rSel.value = respId ? String(respId) : '';
     document.getElementById('edit-machine-hier-modal').classList.add('open');
 }
 </script>

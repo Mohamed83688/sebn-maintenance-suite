@@ -153,6 +153,9 @@ input:checked + .slider:before { transform: translateX(20px); }
         <div class="admin-tab" onclick="switchAdminTab('hierarchy')" id="tab-hierarchy">
             <i class="fa-solid fa-layer-group"></i> Zones, Types &amp; Groupes
         </div>
+        <div class="admin-tab" onclick="switchAdminTab('preventive-resp')" id="tab-preventive-resp">
+            <i class="fa-solid fa-user-shield"></i> Responsables Préventif
+        </div>
         <div class="admin-tab" onclick="switchAdminTab('pma')">
             <i class="fa-solid fa-calendar-check"></i> Planning PMA
         </div>
@@ -1568,6 +1571,110 @@ input:checked + .slider:before { transform: translateX(20px); }
                         </div>
                     </div>
                     <div class="hf-tree-summary" id="hf-tree-summary"></div>
+                </div>
+            </div>
+        </div>
+
+        <!-- ── RESPONSABLES PRÉVENTIF (PAR MACHINE / GROUPE) ─────────────── -->
+        <div id="panel-preventive-resp" class="admin-panel">
+            <div class="settings-card">
+                <div class="settings-header" style="margin-bottom:14px;">
+                    <div class="settings-title"><i class="fa-solid fa-user-shield"></i> Techniciens &amp; Utilisateurs Responsables du Préventif</div>
+                    <div class="settings-desc">Désignez le technicien ou utilisateur responsable de la maintenance préventive pour chaque machine / table ou par groupe complet. Le responsable apparaît directement dans le Parc Machines.</div>
+                </div>
+
+                <div id="pr-status-banner" style="display:none; padding:10px 14px; border-radius:10px; margin-bottom:14px; font-size:12.5px; font-weight:700;"></div>
+
+                <!-- Bulk & Group Assignment Bar -->
+                <div style="background:#F8FAFC; border:1px solid var(--border); border-radius:12px; padding:14px 16px; margin-bottom:16px; display:flex; flex-direction:column; gap:12px;">
+                    <div style="display:flex; gap:10px; flex-wrap:wrap; align-items:center;">
+                        <input type="text" id="pr-search" class="form-control" style="flex:1; min-width:190px; max-width:280px;" placeholder="Rechercher machine / table..." oninput="prFilterRows()">
+                        <select id="pr-group-filter" class="form-control" style="width:auto; min-width:180px;" onchange="prFilterRows()">
+                            <option value="All">Tous les groupes</option>
+                            {% for g in (all_machines | map(attribute='group_name') | unique | sort) %}
+                            {% if g %}
+                            <option value="{{ g }}">{{ g }}</option>
+                            {% endif %}
+                            {% endfor %}
+                        </select>
+                        <select id="pr-status-filter" class="form-control" style="width:auto; min-width:170px;" onchange="prFilterRows()">
+                            <option value="ALL">Toutes les machines</option>
+                            <option value="ASSIGNED">Avec responsable</option>
+                            <option value="UNASSIGNED">Sans responsable</option>
+                        </select>
+                        <span class="badge badge-info" id="pr-visible-badge">{{ all_machines|length }} machine(s)</span>
+                    </div>
+
+                    <div style="display:flex; gap:10px; flex-wrap:wrap; align-items:center; border-top:1px solid var(--border); padding-top:12px;">
+                        <span style="font-size:12px; font-weight:800; color:var(--text-sec);"><i class="fa-solid fa-users-gear"></i> Affectation rapide :</span>
+                        <select id="pr-bulk-resp" class="form-control" style="flex:1; min-width:220px; max-width:320px;">
+                            <option value="">— Retirer le responsable (Non assigné) —</option>
+                            {% for c in preventive_candidates %}
+                            <option value="{{ c.id }}">{{ c.name }} ({{ c.role }}{% if c.shift %} · Shift {{ c.shift }}{% endif %})</option>
+                            {% endfor %}
+                        </select>
+                        <button type="button" class="btn btn-primary btn-sm" onclick="prBulkAssign()">
+                            <i class="fa-solid fa-check-double"></i> Affecter aux cochées (<span id="pr-checked-cnt">0</span>)
+                        </button>
+                        <button type="button" class="btn btn-secondary btn-sm" onclick="prGroupAssign()">
+                            <i class="fa-solid fa-layer-group"></i> Affecter au groupe filtré
+                        </button>
+                    </div>
+                </div>
+
+                <div class="table-card" style="box-shadow:none; max-height:540px; overflow-y:auto;">
+                    <table class="data-table tech-table-mini" id="pr-table">
+                        <thead>
+                            <tr>
+                                <th style="width:36px;"><input type="checkbox" id="pr-select-all" onchange="prToggleAllVisible(this.checked)" title="Tout cocher (affichées)"></th>
+                                <th>Machine / Table</th>
+                                <th>Groupe</th>
+                                <th>Zone / Type</th>
+                                <th>Responsable Actuel</th>
+                                <th style="min-width:230px;">Choisir le Responsable Préventif</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            {% for m in all_machines %}
+                            <tr class="pr-row"
+                                data-machine-id="{{ m.machine_id|e }}"
+                                data-group="{{ (m.group_name or '')|e }}"
+                                data-assigned="{{ '1' if m.preventive_resp_id else '0' }}"
+                                data-search="{{ (m.machine_id ~ ' ' ~ (m.machine_name or '') ~ ' ' ~ (m.group_name or '') ~ ' ' ~ (m.preventive_resp_name or ''))|lower }}">
+                                <td><input type="checkbox" class="pr-row-cb" value="{{ m.machine_id|e }}" onchange="prUpdateCheckedCount()"></td>
+                                <td>
+                                    <div style="font-weight:800; color:var(--text); font-family:var(--font-mono); font-size:12.5px;">{{ m.machine_id }}</div>
+                                    {% if m.machine_name and not m.machine_name.isdigit() and m.machine_name != m.machine_id %}
+                                    <div style="font-size:11px; color:var(--text-sec);">{{ m.machine_name }}</div>
+                                    {% endif %}
+                                </td>
+                                <td><span class="badge badge-info" style="font-size:10px;">{{ m.group_name or '—' }}</span></td>
+                                <td style="font-size:11.5px; color:var(--text-sec);">
+                                    {% if m.project_name %}{{ m.project_name }} &gt; {{ m.machine_type }}{% else %}Non affecté{% endif %}
+                                </td>
+                                <td class="pr-cur-cell">
+                                    {% if m.preventive_resp_name %}
+                                    <span class="badge badge-success" style="font-size:10.5px;"><i class="fa-solid fa-user-check"></i> {{ m.preventive_resp_name }}</span>
+                                    {% else %}
+                                    <span class="badge badge-neutral" style="font-size:10.5px;">Non assigné</span>
+                                    {% endif %}
+                                </td>
+                                <td>
+                                    <select class="form-control pr-row-select" style="padding:5px 8px; font-size:12px;"
+                                            data-machine-id="{{ m.machine_id|e }}"
+                                            onchange="prSaveSingle(this.getAttribute('data-machine-id'), this)">
+                                        <option value="">— Non assigné —</option>
+                                        {% for c in preventive_candidates %}
+                                        <option value="{{ c.id }}" {% if m.preventive_resp_id == c.id %}selected{% endif %}>{{ c.name }} ({{ c.role }})</option>
+                                        {% endfor %}
+                                    </select>
+                                </td>
+                            </tr>
+                            {% else %}
+                            <tr><td colspan="6" style="text-align:center; color:var(--text-sec); padding:24px;">Aucune machine synchronisée.</td></tr>
+                            {% endfor %}
+                        </tbody>
+                    </table>
                 </div>
             </div>
         </div>
@@ -6001,5 +6108,128 @@ document.addEventListener('DOMContentLoaded', function() {
     hfSyncSelectionFromOverview();
     hfRenderAll();
 });
+
+function prFlash(msg, ok) {
+    var el = document.getElementById('pr-status-banner');
+    if (!el) return;
+    el.textContent = msg;
+    el.style.display = 'block';
+    el.style.background = ok ? 'var(--success-bg)' : 'var(--danger-bg)';
+    el.style.color = ok ? 'var(--success)' : 'var(--danger)';
+    el.style.border = ok ? '1px solid var(--success-border)' : '1px solid var(--danger-border)';
+    clearTimeout(window.__prTimer);
+    window.__prTimer = setTimeout(function() { el.style.display = 'none'; }, 4000);
+}
+
+function prFilterRows() {
+    var q = (document.getElementById('pr-search').value || '').trim().toLowerCase();
+    var grp = document.getElementById('pr-group-filter').value || 'All';
+    var st = document.getElementById('pr-status-filter').value || 'ALL';
+    var visible = 0;
+    document.querySelectorAll('#pr-table .pr-row').forEach(function(tr) {
+        var matchQ = !q || (tr.getAttribute('data-search') || '').indexOf(q) !== -1;
+        var matchG = grp === 'All' || (tr.getAttribute('data-group') || '') === grp;
+        var isAss = tr.getAttribute('data-assigned') === '1';
+        var matchS = st === 'ALL' || (st === 'ASSIGNED' && isAss) || (st === 'UNASSIGNED' && !isAss);
+        var show = matchQ && matchG && matchS;
+        tr.style.display = show ? '' : 'none';
+        if (show) visible++;
+    });
+    var vb = document.getElementById('pr-visible-badge');
+    if (vb) vb.textContent = visible + ' machine(s)';
+    prUpdateCheckedCount();
+}
+
+function prToggleAllVisible(checked) {
+    document.querySelectorAll('#pr-table .pr-row').forEach(function(tr) {
+        if (tr.style.display !== 'none') {
+            var cb = tr.querySelector('.pr-row-cb');
+            if (cb) cb.checked = checked;
+        }
+    });
+    prUpdateCheckedCount();
+}
+
+function prUpdateCheckedCount() {
+    var cnt = 0;
+    document.querySelectorAll('#pr-table .pr-row-cb:checked').forEach(function(cb) { cnt++; });
+    var el = document.getElementById('pr-checked-cnt');
+    if (el) el.textContent = cnt;
+}
+
+function prApplyRowUi(machineIdsSet, respId, respName) {
+    document.querySelectorAll('#pr-table .pr-row').forEach(function(tr) {
+        var mid = tr.getAttribute('data-machine-id');
+        if (!machineIdsSet[mid]) return;
+        tr.setAttribute('data-assigned', respId ? '1' : '0');
+        var cell = tr.querySelector('.pr-cur-cell');
+        if (cell) {
+            if (respId && respName) {
+                cell.innerHTML = '<span class="badge badge-success" style="font-size:10.5px;"><i class="fa-solid fa-user-check"></i> ' + _hfEsc(respName) + '</span>';
+            } else {
+                cell.innerHTML = '<span class="badge badge-neutral" style="font-size:10.5px;">Non assigné</span>';
+            }
+        }
+        var sel = tr.querySelector('.pr-row-select');
+        if (sel) sel.value = respId ? String(respId) : '';
+    });
+}
+
+async function prPostAssign(payload, affectedMap) {
+    try {
+        var res = await fetch("{{ url_for('admin_machine_preventive_responsible') }}", {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json', 'X-Requested-With': 'XMLHttpRequest' },
+            body: JSON.stringify(payload)
+        });
+        var data = await res.json();
+        if (res.ok && data.success) {
+            prApplyRowUi(affectedMap, data.resp_id, data.resp_name);
+            prFlash(data.message || 'Enregistré.', true);
+        } else {
+            prFlash(data.message || 'Erreur lors de la mise à jour.', false);
+        }
+    } catch (e) {
+        prFlash('Erreur réseau lors de l\'enregistrement.', false);
+    }
+}
+
+function prSaveSingle(machineId, selectEl) {
+    var respId = selectEl ? selectEl.value : '';
+    var map = {};
+    map[machineId] = true;
+    prPostAssign({ machine_id: machineId, resp_id: respId }, map);
+}
+
+function prBulkAssign() {
+    var ids = [];
+    var map = {};
+    document.querySelectorAll('#pr-table .pr-row-cb:checked').forEach(function(cb) {
+        ids.push(cb.value);
+        map[cb.value] = true;
+    });
+    if (!ids.length) {
+        prFlash('Cochez au moins une machine dans le tableau.', false);
+        return;
+    }
+    var respId = document.getElementById('pr-bulk-resp').value;
+    prPostAssign({ machine_ids: ids, resp_id: respId }, map);
+}
+
+function prGroupAssign() {
+    var grp = document.getElementById('pr-group-filter').value;
+    if (!grp || grp === 'All') {
+        prFlash('Sélectionnez un groupe spécifique dans le filtre Groupe ci-dessus.', false);
+        return;
+    }
+    var respId = document.getElementById('pr-bulk-resp').value;
+    var map = {};
+    document.querySelectorAll('#pr-table .pr-row').forEach(function(tr) {
+        if ((tr.getAttribute('data-group') || '') === grp) {
+            map[tr.getAttribute('data-machine-id')] = true;
+        }
+    });
+    prPostAssign({ group_name: grp, resp_id: respId }, map);
+}
 </script>
 {% endblock %}

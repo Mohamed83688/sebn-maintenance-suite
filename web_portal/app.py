@@ -3235,7 +3235,8 @@ def admin():
         org_groups_teams=org_mgr.get_groups_and_teams(),
         admin_docs=doc_mgr.get_all_documents(active_only=False),
         hierarchy_overview=build_admin_hierarchy_overview(ima_db, get_pma_engine(), pma_config.active_base),
-        all_machines=ima_db.get_all_machines()
+        all_machines=ima_db.get_all_machines(),
+        preventive_candidates=_get_preventive_candidates()
     )
 
 @app.route('/admin/credentials', methods=['POST'])
@@ -4408,8 +4409,9 @@ def print_intervention(code):
 @app.route('/machines')
 @login_required
 def machines():
-    group  = request.args.get('group', 'All')
+    group  = request.args.get('group', 'All').strip()
     search = request.args.get('search', '').strip()
+    resp_filter = request.args.get('resp', 'All').strip()
 
     hier = resolve_request_hierarchy()
     matched_groups = set(hier["matched"]["groups"]) if hier["has_filter"] and hier["matched"].get("groups") is not None else None
@@ -4438,13 +4440,19 @@ def machines():
         if r_info:
             m['project_name'] = r_info.get('project', m.get('project_name', ''))
             m['machine_type'] = r_info.get('machine_type', m.get('machine_type', ''))
+        if resp_filter == 'UNASSIGNED' and m.get('preventive_resp_id'):
+            continue
+        elif resp_filter not in ('', 'All', 'UNASSIGNED'):
+            if str(m.get('preventive_resp_id') or '') != resp_filter:
+                continue
         final_machs.append(m)
 
     groups = sorted({g['group_name'] for g in build_admin_hierarchy_overview(ima_db, get_pma_engine(), pma_config.active_base).get('groups', [])} | set(ima_db.get_machine_groups()))
     hierarchy_overview = build_admin_hierarchy_overview(ima_db, get_pma_engine(), pma_config.active_base)
     return render_template('machines.html', machines=final_machs, groups=groups,
                            hierarchy=hier, hierarchy_overview=hierarchy_overview,
-                           current_group=group, current_search=search)
+                           preventive_candidates=_get_preventive_candidates(),
+                           current_group=group, current_search=search, current_resp=resp_filter)
 
 @app.route('/machines/sync-pma', methods=['POST', 'GET'])
 @login_required
@@ -4500,7 +4508,7 @@ def machine_detail(machine_id):
     m['total_downtime_hours'] = round(total_dt / 60, 2)
     m['open_interventions']   = open_i
 
-    return render_template('machine_detail.html', machine=m, history=history)
+    return render_template('machine_detail.html', machine=m, history=history, preventive_candidates=_get_preventive_candidates())
 
 # =============================================================
 # ADMIN DASHBOARD & SETTINGS ROUTES
@@ -5031,6 +5039,79 @@ def admin_hierarchy_group_delete():
     flash(msg, "warning" if ok else "danger")
     return redirect(url_for('admin') + '#hierarchy')
 
+def _get_preventive_candidates() -> list[dict]:
+    """Returns active, non-resigned users/technicians eligible as preventive maintenance responsibles."""
+    try:
+        users = user_mgr.get_all_users() or []
+    except Exception:
+        users = []
+    role_order = {'TECHNICIAN': 1, 'SUPERVISOR': 2, 'TEAM LEADER': 3, 'ADMIN': 4, 'OWNER': 5, 'USER': 6}
+    out = []
+    for u in users:
+        status = str(u.get('employment_status') or 'ACTIVE').upper()
+        if not u.get('is_active', 1) or status in ('RESIGNED', 'LEFT', 'DEMISSIONNE', 'DÉMISSIONNÉ'):
+            continue
+        out.append({
+            'id': u['id'],
+            'name': u.get('name') or u.get('username') or f"User #{u['id']}",
+            'matricule': u.get('matricule') or '',
+            'role': str(u.get('role') or 'USER').upper(),
+            'shift': u.get('shift') or '',
+            'photo': u.get('photo') or '',
+        })
+    out.sort(key=lambda x: (role_order.get(x['role'], 9), x['name'].upper()))
+    return out
+
+
+@app.route('/admin/machines/preventive-responsible', methods=['POST'])
+@admin_required
+def admin_machine_preventive_responsible():
+    data = request.get_json(silent=True) if request.is_json else request.form
+    machine_id = str(data.get('machine_id', '') or '').strip()
+    group_name = str(data.get('group_name', '') or '').strip()
+    resp_raw = str(data.get('resp_id', '') or '').strip()
+    next_url = str(data.get('next', '') or '').strip()
+
+    if request.is_json:
+        machine_ids = data.get('machine_ids') or ([machine_id] if machine_id else [])
+        if isinstance(machine_ids, str):
+            machine_ids = [x.strip() for x in machine_ids.split(',') if x.strip()]
+    else:
+        machine_ids = request.form.getlist('machine_ids') or ([machine_id] if machine_id else [])
+
+    resp_id = None
+    resp_name = ''
+    if resp_raw and resp_raw not in ('0', 'none', 'None'):
+        try:
+            resp_id = int(resp_raw)
+            u_obj = user_mgr.get_user_by_id(resp_id)
+            if not u_obj:
+                if _wants_json_response():
+                    return jsonify({'success': False, 'message': "Utilisateur responsable introuvable."}), 404
+                flash("Utilisateur responsable introuvable.", "danger")
+                return redirect(next_url if next_url.startswith('/') else url_for('admin') + '#preventive-resp')
+            resp_name = str(u_obj.get('name') or u_obj.get('username') or '').strip()
+        except (TypeError, ValueError):
+            resp_id = None
+
+    if machine_ids:
+        updated = ima_db.bulk_set_preventive_responsible(machine_ids, resp_id, resp_name)
+    elif group_name and group_name != 'All':
+        updated = ima_db.bulk_set_preventive_responsible([], resp_id, resp_name, group_name=group_name)
+    else:
+        if _wants_json_response():
+            return jsonify({'success': False, 'message': "Sélectionnez au moins une machine ou un groupe."}), 400
+        flash("Sélectionnez au moins une machine ou un groupe.", "danger")
+        return redirect(next_url if next_url.startswith('/') else url_for('admin') + '#preventive-resp')
+
+    action_txt = f"Responsable « {resp_name} » affecté" if resp_id else "Responsable préventif retiré"
+    msg = f"{action_txt} sur {updated} machine(s)."
+    if _wants_json_response():
+        return jsonify({'success': True, 'message': msg, 'updated_count': updated, 'resp_id': resp_id, 'resp_name': resp_name})
+    flash(msg, "success")
+    return redirect(next_url if next_url.startswith('/') else url_for('admin') + '#preventive-resp')
+
+
 @app.route('/admin/hierarchy/machine/save', methods=['POST'])
 @admin_required
 def admin_hierarchy_machine_save():
@@ -5041,17 +5122,33 @@ def admin_hierarchy_machine_save():
     group_name   = str(data.get('group_name', '') or '').strip()
     next_url     = str(data.get('next', '') or '').strip()
 
-    if not machine_id or not zone_name or not machine_type:
+    if not machine_id:
         if _wants_json_response():
-            return jsonify({'success': False, 'message': "Machine, Zone et Type sont obligatoires."}), 400
-        flash("Machine, Zone et Type sont obligatoires.", "danger")
+            return jsonify({'success': False, 'message': "L'identifiant de la machine est obligatoire."}), 400
+        flash("L'identifiant de la machine est obligatoire.", "danger")
         return redirect(next_url if next_url.startswith('/') else url_for('admin') + '#hierarchy')
 
-    ok = ima_db.update_single_machine_hierarchy(machine_id, zone_name, machine_type, group_name=group_name)
-    if ok and group_name:
-        # Ensure zone & type exist in catalog without forcibly moving other machines unless requested
-        ima_db.add_hierarchy_type(zone_name, machine_type)
-    msg = f"Machine '{machine_id}' mise à jour ({zone_name} > {machine_type}" + (f" > {group_name})" if group_name else ")")
+    ok = True
+    if zone_name and machine_type:
+        ok = ima_db.update_single_machine_hierarchy(machine_id, zone_name, machine_type, group_name=group_name)
+        if ok and group_name:
+            ima_db.add_hierarchy_type(zone_name, machine_type)
+
+    if 'preventive_resp_id' in data:
+        r_raw = str(data.get('preventive_resp_id', '') or '').strip()
+        if r_raw and r_raw not in ('0', 'none', 'None'):
+            try:
+                rid = int(r_raw)
+                u_obj = user_mgr.get_user_by_id(rid)
+                if u_obj:
+                    rname = str(u_obj.get('name') or u_obj.get('username') or '').strip()
+                    ima_db.set_machine_preventive_responsible(machine_id, rid, rname)
+            except (TypeError, ValueError):
+                pass
+        else:
+            ima_db.set_machine_preventive_responsible(machine_id, None, '')
+
+    msg = f"Machine '{machine_id}' mise à jour avec succès."
     if _wants_json_response():
         return jsonify({'success': ok, 'message': msg}), 200 if ok else 400
     flash(msg if ok else "Erreur lors de la mise à jour machine.", "success" if ok else "danger")
