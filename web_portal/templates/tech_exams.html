@@ -26,15 +26,6 @@
     overflow: hidden;
     margin-bottom: 24px;
 }
-.level-card::after {
-    content: '🎓';
-    position: absolute;
-    right: 20px;
-    bottom: -10px;
-    font-size: 110px;
-    opacity: 0.08;
-    pointer-events: none;
-}
 
 .exam-item-card {
     background: #FFFFFF;
@@ -87,6 +78,7 @@
         <div>
             <!-- Level overview banner -->
             <div class="level-card">
+                <img src="{{ url_for('static', filename='vendor/emoji/svg/1f393.svg') }}?v=15" alt="" aria-hidden="true" style="position:absolute; right:20px; bottom:-6px; width:96px; height:96px; opacity:0.12; pointer-events:none;">
                 <span style="font-size:11px; font-weight:800; text-transform:uppercase; letter-spacing:2px; color:#E0E7FF; display:block; margin-bottom:6px;">Votre Qualification Actuelle</span>
                 <h2 style="font-size:24px; font-weight:900; margin-bottom:4px; color:#FFFFFF;">{{ user.technician_level or 'Level 0' }}</h2>
                 

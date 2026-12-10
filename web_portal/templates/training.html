@@ -89,12 +89,6 @@
     margin-bottom: 24px;
     position: relative; overflow: hidden;
 }
-.mvp-banner::after {
-    content: '🏆';
-    position: absolute; right: 24px; top: 50%; transform: translateY(-50%);
-    font-size: 64px; opacity: 0.06;
-    pointer-events: none;
-}
 
 /* Modal */
 .modal-overlay {
@@ -163,6 +157,7 @@
 <!-- MVP Banner -->
 {% if mvp %}
 <div class="mvp-banner">
+    <img src="{{ url_for('static', filename='vendor/emoji/svg/1f3c6.svg') }}?v=15" alt="" aria-hidden="true" style="position:absolute; right:24px; top:50%; transform:translateY(-50%); width:64px; height:64px; opacity:0.10; pointer-events:none;">
     <div style="font-size:32px;">🏆</div>
     <div style="flex:1;">
         <div style="font-size:10px; font-weight:800; text-transform:uppercase; letter-spacing:2px; color:#2E008B; margin-bottom:4px;">Technicien le plus qualifié</div>

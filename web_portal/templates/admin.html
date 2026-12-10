@@ -2297,12 +2297,12 @@ input:checked + .slider:before { transform: translateX(20px); }
                 <div class="form-group">
                     <label class="form-label">Statut *</label>
                     <select name="status" id="att-modal-status" class="form-control" required onchange="onAttStatusChanged(this.value)">
-                        <option value="PRESENT" selected>✅ Présent</option>
-                        <option value="RETARD">⚠️ Retard</option>
-                        <option value="ABSENT">❌ Absent</option>
-                        <option value="CONGE">🏖️ Congé</option>
-                        <option value="PERMISSION">🚪 Permission</option>
-                        <option value="MISSION">🚗 Mission Externe</option>
+                        <option value="PRESENT" selected>Présent</option>
+                        <option value="RETARD">Retard</option>
+                        <option value="ABSENT">Absent</option>
+                        <option value="CONGE">Congé</option>
+                        <option value="PERMISSION">Permission</option>
+                        <option value="MISSION">Mission Externe</option>
                     </select>
                 </div>
             </div>
@@ -2373,11 +2373,11 @@ input:checked + .slider:before { transform: translateX(20px); }
                 <div class="form-group">
                     <label class="form-label">Type d'Absence *</label>
                     <select name="leave_type" class="form-control" required onchange="onLeaveTypeChanged(this.value)">
-                        <option value="CONGE" selected>🏖️ Congé Annuel</option>
-                        <option value="PERMISSION">🚪 Permission / Sortie</option>
-                        <option value="MALADIE">🩺 Maladie / Certificat</option>
-                        <option value="RECUPERATION">🔄 Récupération Week-end</option>
-                        <option value="AUTRE">📋 Autre motif</option>
+                        <option value="CONGE" selected>Congé Annuel</option>
+                        <option value="PERMISSION">Permission / Sortie</option>
+                        <option value="MALADIE">Maladie / Certificat</option>
+                        <option value="RECUPERATION">Récupération Week-end</option>
+                        <option value="AUTRE">Autre motif</option>
                     </select>
                 </div>
                 <div class="form-group">
@@ -3657,7 +3657,7 @@ function renderQuestionsEditor(exam) {
                 </button>
                 <span style="margin-left:8px; font-size:11px; color:#6B7280; font-style:italic;">ou</span>
                 <select onchange="if(this.value) moveQuestionImage(${q.id}, parseInt(this.value))" style="font-size:12px; padding:3px 8px; border:1px solid #BFDBFE; border-radius:6px; color:#1D4ED8; background:#DBEAFE; cursor:pointer;" title="Associer l'image à une autre question">
-                    <option value="">🔀 Associer à la question...</option>
+                    <option value="">Associer à la question...</option>
                     ${qs.filter(other => other.id !== q.id).map(other => `<option value="${other.id}">Q${other.question_number}</option>`).join('')}
                 </select>
                 ` : `<div id="img-preview-${q.id}" style="color:var(--text-sec); font-size:12px; margin-bottom:8px;"><i class="fa-solid fa-circle-info"></i> Aucune image associée.</div>`}

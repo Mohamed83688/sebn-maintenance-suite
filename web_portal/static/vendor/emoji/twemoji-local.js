@@ -1,5 +1,6 @@
 (function() {
     var EMOJI_MAP = {
+        "\u23F3": "23f3",
         "\u2696": "2696",
         "\u2699": "2699",
         "\u26A0": "26a0",
@@ -91,7 +92,7 @@
                 img.className = "sebn-emoji";
                 img.setAttribute("draggable", "false");
                 img.setAttribute("alt", raw);
-                img.src = baseUrl + code + ".svg?v=14";
+                img.src = baseUrl + code + ".svg?v=15";
                 frag.appendChild(img);
             } else {
                 frag.appendChild(document.createTextNode(raw));

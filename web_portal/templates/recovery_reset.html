@@ -8,7 +8,7 @@
     <link rel="stylesheet" href="{{ url_for('static', filename='vendor/fonts/fonts.css') }}?v=1">
     <link rel="stylesheet" href="{{ url_for('static', filename='vendor/fontawesome/css/all.min.css') }}?v=6.5.0">
     <script>window.__SEBN_EMOJI_BASE = "{{ url_for('static', filename='vendor/emoji/svg/') }}";</script>
-    <script src="{{ url_for('static', filename='vendor/emoji/twemoji-local.js') }}?v=14" defer></script>
+    <script src="{{ url_for('static', filename='vendor/emoji/twemoji-local.js') }}?v=15" defer></script>
     <style>
         *,
         *::before,
@@ -26,6 +26,8 @@
             --font-display: 'Montserrat', sans-serif;
             --font-body: 'Inter', sans-serif;
         }
+
+        img.sebn-emoji { height:1.12em; width:1.12em; margin:0 0.08em; vertical-align:-0.18em; display:inline-block; border:0; pointer-events:none; }
 
         body {
             font-family: var(--font-body);
