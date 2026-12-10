@@ -163,6 +163,7 @@
     box-shadow: var(--shadow-sm);
     display: flex;
     flex-direction: column;
+    min-width: 0;
 }
 .chart-card-header {
     display: flex;
@@ -191,8 +192,10 @@
 .chart-canvas-box {
     position: relative;
     height: 250px;
+    min-height: 250px;
     width: 100%;
-    flex: 1;
+    min-width: 0;
+    flex: 1 0 auto;
 }
 
 .donut-center {

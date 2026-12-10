@@ -588,11 +588,15 @@ if (pmaSlice.length && document.getElementById('pmaLineChart')) {
                 label: 'Taux (%)',
                 data: pmaSlice.map(d => d.rate),
                 borderColor: '#047857',
-                backgroundColor: (ctx) => {
-                    const g = ctx.chart.ctx.createLinearGradient(0,0,0,200);
-                    g.addColorStop(0, 'rgba(4, 120, 87, 0.2)');
-                    g.addColorStop(1, 'rgba(4, 120, 87, 0)');
-                    return g;
+                backgroundColor: function(ctx) {
+                    try {
+                        var g = ctx.chart.ctx.createLinearGradient(0, 0, 0, 200);
+                        g.addColorStop(0, 'rgba(4, 120, 87, 0.2)');
+                        g.addColorStop(1, 'rgba(4, 120, 87, 0)');
+                        return g;
+                    } catch (e) {
+                        return 'rgba(4, 120, 87, 0.16)';
+                    }
                 },
                 fill: true, tension: 0.35, borderWidth: 2.5,
                 pointBackgroundColor: '#047857', pointBorderColor: '#FFFFFF', pointBorderWidth: 2, pointRadius: 4.5

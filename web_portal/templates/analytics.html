@@ -344,6 +344,7 @@
     box-shadow: var(--shadow-sm);
     display: flex;
     flex-direction: column;
+    min-width: 0;
 }
 .chart-card-header {
     display: flex;
@@ -372,8 +373,10 @@
 .chart-canvas-box {
     position: relative;
     height: 250px;
+    min-height: 240px;
     width: 100%;
-    flex: 1;
+    min-width: 0;
+    flex: 1 0 auto;
 }
 
 .donut-center {
@@ -1150,13 +1153,15 @@ document.addEventListener('DOMContentLoaded', function() {
     };
 
     window.selectMttrMtbfPeriod = function(periodKey) {
-        const key = ['day', 'week', 'month', 'lifetime'].includes(periodKey) ? periodKey : 'lifetime';
+        const key = ['day', 'week', 'month', 'lifetime'].indexOf(periodKey) !== -1 ? periodKey : 'lifetime';
 
-        document.querySelectorAll('.period-tab-btn').forEach(btn => {
-            btn.classList.toggle('active', btn.dataset.period === key);
+        document.querySelectorAll('.period-tab-btn').forEach(function(btn) {
+            if (btn.dataset.period === key) btn.classList.add('active');
+            else btn.classList.remove('active');
         });
-        document.querySelectorAll('.period-card').forEach(card => {
-            card.classList.toggle('active', card.dataset.periodCard === key);
+        document.querySelectorAll('.period-card').forEach(function(card) {
+            if (card.dataset.periodCard === key) card.classList.add('active');
+            else card.classList.remove('active');
         });
 
         const rows = (periodSeriesMap[key] || []).slice();

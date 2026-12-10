@@ -1729,8 +1729,23 @@ const CHART_COLORS = {
 };
 if (typeof Chart !== 'undefined') {
     Chart.defaults.color = '#64748B';
-    Chart.defaults.font.family = "'Montserrat', sans-serif";
+    Chart.defaults.font.family = "'Montserrat', -apple-system, BlinkMacSystemFont, 'Segoe UI', Arial, sans-serif";
     Chart.defaults.font.size = 11;
+    if (typeof window.ResizeObserver === 'undefined') {
+        var _sebnChartResizeTimer = null;
+        var _sebnResizeCharts = function() {
+            clearTimeout(_sebnChartResizeTimer);
+            _sebnChartResizeTimer = setTimeout(function() {
+                if (typeof Chart !== 'undefined' && Chart.instances) {
+                    Object.keys(Chart.instances).forEach(function(cid) {
+                        try { Chart.instances[cid].resize(); } catch (e) {}
+                    });
+                }
+            }, 90);
+        };
+        window.addEventListener('resize', _sebnResizeCharts);
+        window.addEventListener('orientationchange', _sebnResizeCharts);
+    }
 }
 
 /* ═══════════════════════════════════════════════════
