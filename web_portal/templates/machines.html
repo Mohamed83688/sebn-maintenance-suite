@@ -19,46 +19,100 @@
 
 {% block extra_css %}
 <style>
-.machines-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 18px; }
+.machines-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 20px; }
 @media(max-width:1280px) { .machines-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 @media(max-width:680px)  { .machines-grid { grid-template-columns: 1fr; } }
 
+.machines-count-bar {
+    display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 12px;
+    padding: 12px 18px; margin-bottom: 18px;
+    background: #FFFFFF;
+    border: 2px solid #94A3B8;
+    border-left: 5px solid var(--primary);
+    border-radius: 12px;
+    box-shadow: 0 3px 12px rgba(15, 23, 42, 0.07);
+}
+.machines-count-title {
+    display: flex; align-items: center; gap: 10px;
+    font-family: var(--font-display); font-size: 14.5px; font-weight: 800; color: var(--text);
+}
+.machines-count-num {
+    display: inline-flex; align-items: center; justify-content: center;
+    padding: 3px 11px; border-radius: 999px;
+    background: var(--primary); color: #FFFFFF;
+    font-family: var(--font-display); font-size: 13px; font-weight: 900;
+}
+
 .machine-card {
     background: #FFFFFF;
-    border: 1px solid var(--border);
-    border-radius: var(--radius-lg);
-    padding: 20px;
-    display: flex; flex-direction: column; gap: 14px;
-    transition: all 0.22s cubic-bezier(0.4,0,0.2,1);
-    box-shadow: var(--shadow-sm);
+    border: 2px solid #94A3B8;
+    border-top: 4px solid var(--primary);
+    border-radius: 14px;
+    padding: 18px;
+    display: flex; flex-direction: column; gap: 13px;
+    transition: all 0.2s cubic-bezier(0.4,0,0.2,1);
+    box-shadow: 0 4px 16px rgba(15, 23, 42, 0.08);
     position: relative;
     overflow: hidden;
 }
-.machine-card::before {
-    content: '';
-    position: absolute;
-    top: 0; left: 0; right: 0;
-    height: 3px;
-    background: linear-gradient(90deg, var(--primary), #5B21B6);
-    transform: scaleX(0);
-    transform-origin: left;
-    transition: transform 0.3s cubic-bezier(0.4,0,0.2,1);
-}
 .machine-card:hover {
-    border-color: var(--primary-border);
-    box-shadow: var(--shadow-lg);
-    transform: translateY(-3px);
+    border-color: var(--primary);
+    box-shadow: 0 12px 28px rgba(46, 0, 139, 0.16);
+    transform: translateY(-2px);
 }
-.machine-card:hover::before { transform: scaleX(1); }
-.machine-card-top { display: flex; align-items: flex-start; justify-content: space-between; }
-.machine-id { font-family: var(--font-mono); font-size: 13px; font-weight: 800; color: var(--primary); }
-.machine-name { font-size: 15px; font-weight: 700; color: var(--text); margin-top: 2px; }
-.machine-desc { font-size: 12px; color: var(--text-sec); line-height: 1.6; flex:1; }
-.machine-stats { display: flex; gap: 0; background: var(--bg-page); border-radius: var(--radius-sm); border: 1px solid var(--border); overflow: hidden; }
-.machine-stat { text-align: center; flex:1; padding: 10px 14px; }
-.machine-stat + .machine-stat { border-left: 1px solid var(--border); }
-.machine-stat-val { font-size: 18px; font-weight: 800; color: var(--text); font-family: var(--font-display); }
-.machine-stat-lbl { font-size: 10px; color: var(--text-sec); text-transform: uppercase; letter-spacing: 0.6px; font-weight: 600; margin-top: 2px; }
+html.theme-mercedes .machines-count-bar {
+    border-left-color: #00A19B;
+    border-color: #64748B;
+}
+html.theme-mercedes .machines-count-num {
+    background: #0F766E;
+}
+html.theme-mercedes .machine-card {
+    border-color: #64748B;
+    border-top: 4px solid #00A19B;
+}
+html.theme-mercedes .machine-card:hover {
+    border-color: #00A19B;
+    box-shadow: 0 12px 28px rgba(0, 161, 155, 0.20);
+}
+.machine-card-top {
+    display: flex; align-items: flex-start; justify-content: space-between; gap: 10px;
+    padding: 12px 14px;
+    background: #F8FAFC;
+    border: 1.5px solid #CBD5E1;
+    border-radius: 10px;
+}
+.machine-table-title {
+    font-family: var(--font-display);
+    font-size: 20px;
+    font-weight: 900;
+    color: #0F172A;
+    letter-spacing: -0.35px;
+    line-height: 1.18;
+    word-break: break-word;
+}
+.machine-subname {
+    font-size: 12.5px; color: var(--text-sec); font-weight: 600; margin-top: 4px;
+}
+.machine-group-pill {
+    display: inline-flex; align-items: center; gap: 5px;
+    padding: 4px 10px; border-radius: 8px;
+    background: #E0F2FE; color: #0369A1; border: 1.5px solid #7DD3FC;
+    font-family: var(--font-display); font-size: 11px; font-weight: 800;
+    white-space: nowrap; flex-shrink: 0;
+}
+.machine-desc { font-size: 12.5px; color: var(--text-sec); line-height: 1.55; flex: 1; }
+.machine-stats {
+    display: flex; gap: 0;
+    background: #F8FAFC;
+    border-radius: 10px;
+    border: 1.5px solid #CBD5E1;
+    overflow: hidden;
+}
+.machine-stat { text-align: center; flex: 1; padding: 10px 12px; }
+.machine-stat + .machine-stat { border-left: 1.5px solid #CBD5E1; }
+.machine-stat-val { font-size: 21px; font-weight: 900; color: var(--primary); font-family: var(--font-display); line-height: 1.15; }
+.machine-stat-lbl { font-size: 10px; color: var(--text-sec); text-transform: uppercase; letter-spacing: 0.65px; font-weight: 700; margin-top: 3px; }
 .machine-actions { display: flex; gap: 8px; }
 </style>
 {% endblock %}
@@ -107,31 +161,45 @@
 
 <!-- Machine Grid -->
 {% if machines %}
+{% set mach_tot = namespace(cnt=0) %}
+{% for _m in machines %}{% set mach_tot.cnt = mach_tot.cnt + (_m.intervention_count or 0) %}{% endfor %}
+<div class="machines-count-bar animate-up">
+    <div class="machines-count-title">
+        <i class="fa-solid fa-industry" style="color:var(--primary); font-size:16px;"></i>
+        <span>Parc Tables &amp; Équipements</span>
+        <span class="machines-count-num">{{ machines|length }} table(s)</span>
+    </div>
+    <div style="display:flex; gap:10px; flex-wrap:wrap; align-items:center;">
+        <span class="badge badge-info" style="font-size:11px; padding:4px 10px; border:1px solid #BAE6FD;">
+            <i class="fa-solid fa-wrench"></i> Total Interventions : {{ mach_tot.cnt }}
+        </span>
+    </div>
+</div>
 <div class="machines-grid stagger">
     {% for m in machines %}
     <div class="machine-card">
         <div class="machine-card-top">
-            <div>
-                <div class="machine-name" style="font-size:15px; font-weight:800; color:var(--text); font-family:monospace;">
+            <div style="min-width:0; flex:1;">
+                <div class="machine-table-title" title="{{ m.machine_id }}">
                     {{ m.machine_id }}
                 </div>
                 {% if m.machine_name and not m.machine_name.isdigit() and m.machine_name != m.machine_id %}
-                <div style="font-size:12px; color:var(--text-sec); font-weight:500; margin-top:2px;">
+                <div class="machine-subname">
                     {{ m.machine_name }}
                 </div>
                 {% endif %}
             </div>
-            <span class="badge badge-info">{{ m.group_name }}</span>
+            <span class="machine-group-pill">{{ m.group_name }}</span>
         </div>
 
         <div style="display:flex; gap:6px; flex-wrap:wrap;">
             {% if m.project_name %}
-            <span class="badge" style="background:#EEF2FF; color:#3730A3; border:1px solid #C7D2FE; font-size:10.5px;">
+            <span class="badge" style="background:#EEF2FF; color:#3730A3; border:1.5px solid #A5B4FC; font-size:11px; font-weight:800;">
                 <i class="fa-solid fa-map-location-dot"></i> Zone : {{ m.project_name }}
             </span>
             {% endif %}
             {% if m.machine_type %}
-            <span class="badge" style="background:#F0FDF4; color:#166534; border:1px solid #BBF7D0; font-size:10.5px;">
+            <span class="badge" style="background:#F0FDF4; color:#166534; border:1.5px solid #86EFAC; font-size:11px; font-weight:800;">
                 <i class="fa-solid fa-gears"></i> Type : {{ m.machine_type }}
             </span>
             {% endif %}
@@ -146,9 +214,8 @@
                 <div class="machine-stat-val">{{ m.intervention_count or 0 }}</div>
                 <div class="machine-stat-lbl">Interventions</div>
             </div>
-            <div style="width:1px; background:var(--border);"></div>
             <div class="machine-stat">
-                <div class="machine-stat-val" style="font-size:12px;">
+                <div class="machine-stat-val" style="font-size:14px; color:#0F172A;">
                     {{ m.last_intervention_date[:10] if m.last_intervention_date else '—' }}
                 </div>
                 <div class="machine-stat-lbl">Dernière panne</div>
