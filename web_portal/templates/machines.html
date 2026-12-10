@@ -107,8 +107,8 @@ html.theme-mercedes .machine-card:hover {
 
 {% block content %}
 <!-- Filter Bar -->
-<div class="table-card animate-up" style="margin-bottom:20px; border-radius:var(--radius);">
-    <div style="padding:14px 20px; background:#FFFFFF;">
+<div class="table-card animate-up" style="margin-bottom:20px; border-radius:var(--radius); overflow:visible; position:relative; z-index:20;">
+    <div style="padding:14px 20px; background:#FFFFFF; border-radius:var(--radius);">
         <form method="GET" action="{{ url_for('machines') }}"
               style="display:flex; flex-direction:column; gap:12px;">
             {% set hf_id = 'hf-machines' %}

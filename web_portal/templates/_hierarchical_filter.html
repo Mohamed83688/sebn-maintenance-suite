@@ -161,13 +161,13 @@
 }
 .hf-trigger {
   width: 100%;
-  min-height: 36px;
-  padding: 6px 11px;
-  border-radius: 8px;
-  border: 1px solid var(--border-h, #cbd5e1);
+  min-height: 38px;
+  padding: 7px 12px;
+  border-radius: 9px;
+  border: 1.5px solid #CBD5E1;
   background: #ffffff;
   color: var(--text, #0f172a);
-  font-size: 12px;
+  font-size: 12.5px;
   font-weight: 600;
   display: flex;
   align-items: center;
@@ -175,10 +175,19 @@
   gap: 8px;
   cursor: pointer;
   text-align: left;
+  outline: none !important;
+  -webkit-appearance: none;
   transition: border-color 0.15s, box-shadow 0.15s, background 0.15s;
 }
 .hf-trigger:hover {
   border-color: var(--primary, #2E008B);
+  background: #FAFBFF;
+}
+.hf-trigger:focus,
+.hf-trigger:focus-visible {
+  outline: none !important;
+  border-color: var(--primary, #2E008B);
+  box-shadow: 0 0 0 3px var(--primary-glow, rgba(46, 0, 139, 0.12));
 }
 .hf-trigger.has-selection {
   background: var(--primary-light, #f3f0ff);
@@ -189,6 +198,17 @@
 .hf-trigger.open {
   border-color: var(--primary, #2E008B);
   box-shadow: 0 0 0 3px var(--primary-glow, rgba(46, 0, 139, 0.14));
+  background: #ffffff;
+}
+html.theme-mercedes .hf-trigger:hover,
+html.theme-mercedes .hf-trigger:focus,
+html.theme-mercedes .hf-trigger.open {
+  border-color: #00A19B;
+  box-shadow: 0 0 0 3px rgba(0, 161, 155, 0.18);
+}
+.hf-wrap.hf-has-open {
+  position: relative;
+  z-index: 1200;
 }
 .hf-trigger-text {
   overflow: hidden;
@@ -206,18 +226,21 @@
   transform: rotate(180deg);
   color: var(--primary, #2E008B);
 }
+html.theme-mercedes .hf-trigger.open .hf-caret {
+  color: #00A19B;
+}
 .hf-dropdown {
   display: none;
   position: absolute;
-  top: calc(100% + 4px);
+  top: calc(100% + 6px);
   left: 0;
-  right: 0;
-  min-width: 240px;
+  width: 100%;
+  min-width: 245px;
   background: #ffffff;
-  border: 1px solid var(--border-h, #cbd5e1);
+  border: 1.5px solid #CBD5E1;
   border-radius: 12px;
-  box-shadow: 0 16px 38px rgba(15, 23, 42, 0.16);
-  z-index: 950;
+  box-shadow: 0 18px 42px rgba(15, 23, 42, 0.20), 0 4px 12px rgba(15, 23, 42, 0.08);
+  z-index: 2100;
   overflow: hidden;
   animation: hfFadeIn 0.12s ease-out;
 }
@@ -228,89 +251,145 @@
 }
 .hf-search-box {
   position: relative;
-  padding: 8px 9px;
-  border-bottom: 1px solid #f1f5f9;
-  background: #f8fafc;
+  padding: 9px 10px;
+  border-bottom: 1px solid #E2E8F0;
+  background: #F8FAFC;
 }
 .hf-search-ico {
   position: absolute;
-  left: 18px;
+  left: 20px;
   top: 50%;
   transform: translateY(-50%);
-  font-size: 11px;
-  color: #94a3b8;
+  font-size: 11.5px;
+  color: #64748B;
   pointer-events: none;
 }
 .hf-search-input {
   width: 100%;
-  height: 31px;
-  padding: 4px 10px 4px 28px;
-  border: 1px solid #cbd5e1;
-  border-radius: 7px;
+  height: 34px;
+  padding: 5px 10px 5px 30px;
+  border: 1.5px solid #CBD5E1;
+  border-radius: 8px;
   font-size: 12px;
+  font-weight: 500;
   color: #0f172a;
   background: #ffffff;
-  outline: none;
+  outline: none !important;
+  -webkit-appearance: none;
+  transition: border-color 0.14s ease, box-shadow 0.14s ease;
 }
-.hf-search-input:focus { border-color: var(--primary, #2E008B); }
+.hf-search-input:focus {
+  outline: none !important;
+  border-color: var(--primary, #2E008B);
+  box-shadow: 0 0 0 3px var(--primary-glow, rgba(46, 0, 139, 0.12));
+}
+html.theme-mercedes .hf-search-input:focus {
+  border-color: #00A19B;
+  box-shadow: 0 0 0 3px rgba(0, 161, 155, 0.16);
+}
 .hf-actions-bar {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 6px;
-  padding: 6px 9px;
-  border-bottom: 1px solid #f1f5f9;
+  gap: 8px;
+  padding: 8px 10px;
+  border-bottom: 1px solid #E2E8F0;
   background: #ffffff;
 }
 .hf-mini-btn {
-  border: 1px solid #e2e8f0;
-  background: #f8fafc;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  border: 1px solid #CBD5E1;
+  background: #F8FAFC;
   color: #334155;
+  font-family: var(--font-display, inherit);
   font-size: 11px;
   font-weight: 700;
-  border-radius: 6px;
-  padding: 4px 8px;
+  border-radius: 7px;
+  padding: 5px 9px;
   cursor: pointer;
   flex: 1;
   text-align: center;
+  outline: none !important;
   transition: all 0.14s ease;
 }
-.hf-mini-btn:hover {
-  background: var(--primary-light, #eef2ff);
+.hf-mini-btn.hf-mini-sel {
+  background: var(--primary-light, #F3F0FF);
   color: var(--primary, #2E008B);
-  border-color: var(--primary-border, #c7d2fe);
+  border-color: var(--primary-border, #DDD6FE);
+}
+.hf-mini-btn.hf-mini-sel:hover {
+  background: var(--primary, #2E008B);
+  color: #ffffff;
+  border-color: var(--primary, #2E008B);
+}
+.hf-mini-btn.hf-mini-clr:hover {
+  background: var(--danger-bg, #FEF2F2);
+  color: var(--danger, #B91C1C);
+  border-color: var(--danger-border, #FECACA);
+}
+html.theme-mercedes .hf-mini-btn.hf-mini-sel {
+  background: #E6F7F6;
+  color: #0F766E;
+  border-color: #99E6DF;
+}
+html.theme-mercedes .hf-mini-btn.hf-mini-sel:hover {
+  background: #0F766E;
+  color: #ffffff;
+  border-color: #0F766E;
 }
 .hf-list {
-  max-height: 235px;
+  max-height: 245px;
   overflow-y: auto;
-  padding: 5px;
+  padding: 6px;
+  background: #ffffff;
 }
 .hf-item {
   display: flex;
   align-items: center;
-  gap: 8px;
-  padding: 7px 9px;
+  gap: 9px;
+  padding: 8px 10px;
   border-radius: 8px;
+  border: 1px solid transparent;
   cursor: pointer;
-  font-size: 12px;
-  font-weight: 500;
+  font-size: 12.5px;
+  font-weight: 600;
   color: #0f172a;
   user-select: none;
   -webkit-user-select: none;
-  transition: background 0.12s ease;
+  transition: background 0.12s ease, border-color 0.12s ease;
+  margin-bottom: 2px;
 }
-.hf-item:hover { background: #f1f5f9; }
+.hf-item:last-child { margin-bottom: 0; }
+.hf-item:hover { background: #F1F5F9; border-color: #E2E8F0; }
 .hf-item.is-checked {
   background: var(--primary-light, #f3f0ff);
+  border-color: var(--primary-border, #ddd6fe);
   color: var(--primary, #2E008B);
   font-weight: 700;
 }
+html.theme-mercedes .hf-item.is-checked {
+  background: #E6F7F6;
+  border-color: #99E6DF;
+  color: #0F766E;
+}
+.hf-item.is-unassigned {
+  color: #64748B;
+  font-weight: 500;
+  font-style: italic;
+}
 .hf-item input[type="checkbox"] {
-  width: 15px;
-  height: 15px;
+  width: 16px;
+  height: 16px;
   accent-color: var(--primary, #2E008B);
   cursor: pointer;
   flex-shrink: 0;
+  outline: none !important;
+}
+html.theme-mercedes .hf-item input[type="checkbox"] {
+  accent-color: #00A19B;
 }
 .hf-item-label {
   flex: 1;
@@ -398,8 +477,8 @@ html.theme-mercedes .hf-badge.active {
           <input type="text" class="hf-search-input" placeholder="Rechercher une zone / projet..." data-hf-search="project">
         </div>
         <div class="hf-actions-bar">
-          <button type="button" class="hf-mini-btn" data-hf-select-all="project">Tout sélectionner</button>
-          <button type="button" class="hf-mini-btn" data-hf-clear="project">Effacer</button>
+          <button type="button" class="hf-mini-btn hf-mini-sel" data-hf-select-all="project"><i class="fa-solid fa-check-double"></i> Tout cocher</button>
+          <button type="button" class="hf-mini-btn hf-mini-clr" data-hf-clear="project"><i class="fa-solid fa-eraser"></i> Effacer</button>
         </div>
         <div class="hf-list" data-hf-list="project"></div>
       </div>
@@ -421,8 +500,8 @@ html.theme-mercedes .hf-badge.active {
           <input type="text" class="hf-search-input" placeholder="Rechercher un type..." data-hf-search="machine_type">
         </div>
         <div class="hf-actions-bar">
-          <button type="button" class="hf-mini-btn" data-hf-select-all="machine_type">Tout sélectionner</button>
-          <button type="button" class="hf-mini-btn" data-hf-clear="machine_type">Effacer</button>
+          <button type="button" class="hf-mini-btn hf-mini-sel" data-hf-select-all="machine_type"><i class="fa-solid fa-check-double"></i> Tout cocher</button>
+          <button type="button" class="hf-mini-btn hf-mini-clr" data-hf-clear="machine_type"><i class="fa-solid fa-eraser"></i> Effacer</button>
         </div>
         <div class="hf-list" data-hf-list="machine_type"></div>
       </div>
@@ -444,8 +523,8 @@ html.theme-mercedes .hf-badge.active {
           <input type="text" class="hf-search-input" placeholder="Rechercher un groupe..." data-hf-search="group">
         </div>
         <div class="hf-actions-bar">
-          <button type="button" class="hf-mini-btn" data-hf-select-all="group">Tout sélectionner</button>
-          <button type="button" class="hf-mini-btn" data-hf-clear="group">Effacer</button>
+          <button type="button" class="hf-mini-btn hf-mini-sel" data-hf-select-all="group"><i class="fa-solid fa-check-double"></i> Tout cocher</button>
+          <button type="button" class="hf-mini-btn hf-mini-clr" data-hf-clear="group"><i class="fa-solid fa-eraser"></i> Effacer</button>
         </div>
         <div class="hf-list" data-hf-list="group"></div>
       </div>
@@ -467,8 +546,8 @@ html.theme-mercedes .hf-badge.active {
           <input type="text" class="hf-search-input" placeholder="Rechercher un équipement..." data-hf-search="equipment">
         </div>
         <div class="hf-actions-bar">
-          <button type="button" class="hf-mini-btn" data-hf-select-all="equipment">Tout sélectionner</button>
-          <button type="button" class="hf-mini-btn" data-hf-clear="equipment">Effacer</button>
+          <button type="button" class="hf-mini-btn hf-mini-sel" data-hf-select-all="equipment"><i class="fa-solid fa-check-double"></i> Tout cocher</button>
+          <button type="button" class="hf-mini-btn hf-mini-clr" data-hf-clear="equipment"><i class="fa-solid fa-eraser"></i> Effacer</button>
         </div>
         <div class="hf-list" data-hf-list="equipment"></div>
       </div>
@@ -585,9 +664,10 @@ html.theme-mercedes .hf-badge.active {
     } else {
       listEl.innerHTML = filteredOpts.map(function(o) {
         var isChk = state[level].has(o.value);
+        var isUnass = (o.value === 'Non affecté');
         var escVal = _esc(o.value);
         var escSub = _esc(o.sub);
-        return '<label class="hf-item ' + (isChk ? 'is-checked' : '') + '">'
+        return '<label class="hf-item ' + (isChk ? 'is-checked ' : '') + (isUnass ? 'is-unassigned' : '') + '">'
           + '<input type="checkbox" value="' + escVal + '" data-hf-cb="' + level + '" ' + (isChk ? 'checked' : '') + '>'
           + '<span class="hf-item-label" title="' + escVal + '">' + escVal + '</span>'
           + (escSub ? '<span class="hf-item-sub">' + escSub + '</span>' : '')
@@ -664,6 +744,20 @@ html.theme-mercedes .hf-badge.active {
     }
   }
 
+  function setDropdownOpenLayer(isOpen) {
+    if (isOpen) root.classList.add('hf-has-open');
+    else root.classList.remove('hf-has-open');
+    var card = root.closest('.table-card, .glass-card');
+    if (card) {
+      if (isOpen) {
+        card.style.overflow = 'visible';
+        card.style.zIndex = '1200';
+      } else {
+        card.style.zIndex = '';
+      }
+    }
+  }
+
   root.addEventListener('click', function(e) {
     var trig = e.target.closest('[data-hf-trigger]');
     if (trig) {
@@ -673,9 +767,11 @@ html.theme-mercedes .hf-badge.active {
       var wasOpen = menu.classList.contains('open');
       root.querySelectorAll('.hf-dropdown.open').forEach(function(m) { m.classList.remove('open'); });
       root.querySelectorAll('.hf-trigger.open').forEach(function(t) { t.classList.remove('open'); });
+      setDropdownOpenLayer(false);
       if (!wasOpen) {
         menu.classList.add('open');
         trig.classList.add('open');
+        setDropdownOpenLayer(true);
         var si = menu.querySelector('.hf-search-input');
         if (si) setTimeout(function() { si.focus(); }, 20);
       }
@@ -731,6 +827,7 @@ html.theme-mercedes .hf-badge.active {
     if (!root.contains(e.target)) {
       root.querySelectorAll('.hf-dropdown.open').forEach(function(m) { m.classList.remove('open'); });
       root.querySelectorAll('.hf-trigger.open').forEach(function(t) { t.classList.remove('open'); });
+      setDropdownOpenLayer(false);
     }
   });
 
