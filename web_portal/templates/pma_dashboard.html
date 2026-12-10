@@ -281,7 +281,7 @@
 </div>
 
 <!-- TABLE CARD -->
-<div class="table-card animate-up" style="animation-delay:0.05s;">
+<div class="table-card animate-up" style="animation-delay:0.05s; overflow:visible; position:relative; z-index:20;">
     <!-- Filters -->
     <div class="filter-row" style="flex-direction:column; align-items:stretch; gap:12px;">
         <form method="GET" action="{{ url_for('pma_dashboard') }}"
@@ -298,16 +298,16 @@
                 <!-- Filter Machines by Validation Status -->
                 <select name="validation_status" id="val-status-select" class="filter-select" onchange="applyValStatusFilter(this.value)" style="font-weight:700; border-color:#818CF8;">
                     <option value="" {% if not current_val_status or current_val_status == 'ALL' %}selected{% endif %}>
-                        📋 Statut : Toutes les machines (All Machines)
+                        Statut : Toutes les machines (All Machines)
                     </option>
                     <option value="VALIDATED" {% if current_val_status in ['VALIDATED', 'DONE', 'COMPLETED'] %}selected{% endif %} style="color:var(--success); font-weight:700;">
-                        ✅ Validées / Complétées (Validated / Done)
+                        Validées / Complétées (Validated / Done)
                     </option>
                     <option value="NOT_VALIDATED" {% if current_val_status in ['NOT_VALIDATED', 'TODO'] %}selected{% endif %} style="color:var(--warning); font-weight:700;">
-                        ⏳ Non Validées (Not Validated)
+                        Non Validées (Not Validated)
                     </option>
                     <option value="IN_PROGRESS" {% if current_val_status in ['IN_PROGRESS', 'PROGRESS'] %}selected{% endif %} style="color:#7C3AED; font-weight:700;">
-                        ⚙️ En cours (In Progress)
+                        En cours (In Progress)
                     </option>
                 </select>
 

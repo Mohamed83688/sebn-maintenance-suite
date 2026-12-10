@@ -546,3 +546,20 @@ def resolve_hierarchy_selection(
         },
         "records": records,
     }
+
+
+def record_matches_hierarchy(equip: Any, group: Any, hier: Optional[Dict[str, Any]]) -> bool:
+    """Returns True if an equipment/group record matches the active hierarchical filter."""
+    if not hier or not hier.get("has_filter"):
+        return True
+    matched = hier.get("matched") or {}
+    selected = hier.get("selected") or {}
+    eq_set = {str(e).strip().lower() for e in (matched.get("equipments") or []) if str(e).strip()}
+    grp_set = {str(g).strip().lower() for g in (matched.get("groups") or []) if str(g).strip()}
+    e_l = str(equip or "").strip().lower()
+    g_l = str(group or "").strip().lower()
+    if selected.get("equipments") or eq_set:
+        return e_l in eq_set
+    if grp_set:
+        return g_l in grp_set
+    return False

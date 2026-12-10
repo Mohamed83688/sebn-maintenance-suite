@@ -75,6 +75,46 @@
   border-color: var(--primary-border, #ddd6fe);
   color: var(--primary, #2E008B);
 }
+.hf-header-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.hf-apply-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  background: var(--primary-light, #f3f0ff);
+  border: 1px solid var(--primary-border, #ddd6fe);
+  color: var(--primary, #2E008B);
+  border-radius: 8px;
+  padding: 5px 12px;
+  font-family: var(--font-display, inherit);
+  font-size: 11px;
+  font-weight: 800;
+  cursor: pointer;
+  outline: none !important;
+  transition: all 0.15s ease;
+}
+.hf-apply-btn:hover,
+.hf-apply-btn.is-dirty {
+  background: var(--primary, #2E008B);
+  border-color: var(--primary, #2E008B);
+  color: #ffffff;
+  box-shadow: 0 3px 10px var(--primary-glow, rgba(46, 0, 139, 0.22));
+}
+html.theme-mercedes .hf-apply-btn {
+  background: #E6F7F6;
+  border-color: #99E6DF;
+  color: #0F766E;
+}
+html.theme-mercedes .hf-apply-btn:hover,
+html.theme-mercedes .hf-apply-btn.is-dirty {
+  background: #0F766E;
+  border-color: #0F766E;
+  color: #ffffff;
+}
 .hf-reset-all {
   display: inline-flex;
   align-items: center;
@@ -455,9 +495,14 @@ html.theme-mercedes .hf-badge.active {
         <span class="hf-crumb-chip">Zone / Projet &rarr; Type &rarr; Groupes &rarr; Équipement</span>
       </div>
     </div>
-    <button type="button" class="hf-reset-all" data-hf-clear-all="1">
-      <i class="fa-solid fa-rotate-left"></i> Effacer la sélection
-    </button>
+    <div class="hf-header-actions">
+      <button type="submit" class="hf-apply-btn" data-hf-apply>
+        <i class="fa-solid fa-filter"></i> Appliquer
+      </button>
+      <button type="button" class="hf-reset-all" data-hf-clear-all="1">
+        <i class="fa-solid fa-rotate-left"></i> Effacer la sélection
+      </button>
+    </div>
   </div>
 
   <div class="hf-grid">
@@ -725,6 +770,26 @@ html.theme-mercedes .hf-badge.active {
     container.innerHTML = html;
   }
 
+  function serializeState() {
+    return ['project', 'machine_type', 'group', 'equipment'].map(function(lv) {
+      return lv + '=' + Array.from(state[lv]).sort().join(',');
+    }).join('|');
+  }
+
+  var initialKey = null;
+
+  function submitParentForm() {
+    syncHiddenInputs();
+    var frm = root.closest('form');
+    if (frm) {
+      if (typeof frm.requestSubmit === 'function') {
+        frm.requestSubmit();
+      } else {
+        frm.submit();
+      }
+    }
+  }
+
   function renderAll() {
     pruneInvalidSelections();
     var levels = ['project', 'machine_type', 'group', 'equipment'];
@@ -733,6 +798,14 @@ html.theme-mercedes .hf-badge.active {
     }
     renderBreadcrumb();
     syncHiddenInputs();
+    if (initialKey === null) {
+      initialKey = serializeState();
+    }
+    var applyBtn = root.querySelector('[data-hf-apply]');
+    if (applyBtn) {
+      if (serializeState() !== initialKey) applyBtn.classList.add('is-dirty');
+      else applyBtn.classList.remove('is-dirty');
+    }
     if (typeof window.onHierarchyFilterChanged === 'function') {
       window.onHierarchyFilterChanged({
         projects: Array.from(state.project),
@@ -799,11 +872,15 @@ html.theme-mercedes .hf-badge.active {
 
     if (e.target.closest('[data-hf-clear-all]')) {
       e.stopPropagation();
+      var hadServerFilter = (initialKey !== null && initialKey !== 'project=|machine_type=|group=|equipment=');
       state.project.clear();
       state.machine_type.clear();
       state.group.clear();
       state.equipment.clear();
       renderAll();
+      if (hadServerFilter) {
+        submitParentForm();
+      }
       return;
     }
   });
@@ -825,9 +902,13 @@ html.theme-mercedes .hf-badge.active {
 
   document.addEventListener('click', function(e) {
     if (!root.contains(e.target)) {
+      var wasAnyOpen = root.querySelectorAll('.hf-dropdown.open').length > 0;
       root.querySelectorAll('.hf-dropdown.open').forEach(function(m) { m.classList.remove('open'); });
       root.querySelectorAll('.hf-trigger.open').forEach(function(t) { t.classList.remove('open'); });
       setDropdownOpenLayer(false);
+      if (wasAnyOpen && initialKey !== null && serializeState() !== initialKey) {
+        submitParentForm();
+      }
     }
   });
 

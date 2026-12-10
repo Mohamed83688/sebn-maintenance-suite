@@ -142,7 +142,7 @@
 {% endblock %}
 
 {% block content %}
-<div class="table-card animate-up">
+<div class="table-card animate-up" style="overflow:visible; position:relative; z-index:20;">
     <!-- Filter Bar -->
     <div class="filter-bar" style="flex-direction:column; align-items:stretch; gap:12px;">
         <form method="GET" action="{{ url_for('interventions') }}"

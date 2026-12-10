@@ -356,6 +356,22 @@ class DataEngine:
             return ok
         return False
 
+    @staticmethod
+    def _apply_hierarchy_filter(df: pd.DataFrame, allowed_groups=None, allowed_equipments=None) -> pd.DataFrame:
+        """Applies hierarchical group/equipment filter cleanly, returning 0 rows if active scope is empty."""
+        if allowed_groups is None and allowed_equipments is None:
+            return df
+        eq_set = {str(e).strip().lower() for e in (allowed_equipments or []) if str(e).strip()}
+        grp_set = {str(g).strip().lower() for g in (allowed_groups or []) if str(g).strip()}
+        if eq_set:
+            return df[df['Equipment'].astype(str).str.strip().str.lower().isin(eq_set)]
+        if grp_set:
+            return df[
+                df['Sheet'].astype(str).str.strip().str.lower().isin(grp_set)
+                | df['Group'].astype(str).str.strip().str.lower().isin(grp_set)
+            ]
+        return df.iloc[0:0]
+
     def get_stats(self, allowed_groups=None, allowed_equipments=None):
         if self.current_df is None or self.current_df.empty:
             return {
@@ -368,14 +384,7 @@ class DataEngine:
                 "recent_tasks": []
             }
         
-        df = self.current_df
-        if allowed_groups:
-            grp_set = {str(g).strip().lower() for g in allowed_groups if str(g).strip()}
-            df = df[df['Sheet'].astype(str).str.strip().str.lower().isin(grp_set) |
-                    df['Group'].astype(str).str.strip().str.lower().isin(grp_set)]
-        if allowed_equipments:
-            eq_set = {str(e).strip().lower() for e in allowed_equipments if str(e).strip()}
-            df = df[df['Equipment'].astype(str).str.strip().str.lower().isin(eq_set)]
+        df = self._apply_hierarchy_filter(self.current_df, allowed_groups, allowed_equipments)
 
         total = len(df)
         
@@ -514,13 +523,7 @@ class DataEngine:
         available_types = sorted(list(set(raw_types)))
 
         # Apply hierarchical asset filters
-        if allowed_groups:
-            grp_set = {str(g).strip().lower() for g in allowed_groups if str(g).strip()}
-            df = df[(df['Sheet'].astype(str).str.strip().str.lower().isin(grp_set)) |
-                    (df['Group'].astype(str).str.strip().str.lower().isin(grp_set))]
-        if allowed_equipments:
-            eq_set = {str(e).strip().lower() for e in allowed_equipments if str(e).strip()}
-            df = df[df['Equipment'].astype(str).str.strip().str.lower().isin(eq_set)]
+        df = self._apply_hierarchy_filter(df, allowed_groups, allowed_equipments)
 
         # Apply filters
         if month and str(month).strip() not in ('All', '', 'Tous'):

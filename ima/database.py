@@ -1108,6 +1108,7 @@ class IMADatabase:
         cat_filter = str(category).strip() if category and str(category).strip() not in ("All", "", "Tous") else ""
         stat_filter = str(status).strip().upper() if status and str(status).strip() not in ("All", "", "Tous") else ""
 
+        has_hier_scope = (allowed_groups is not None) or (allowed_equipments is not None)
         grp_filter_set = {str(g).strip().lower() for g in (allowed_groups or []) if str(g).strip()}
         eq_filter_set = {str(e).strip().lower() for e in (allowed_equipments or []) if str(e).strip()}
 
@@ -1120,11 +1121,15 @@ class IMADatabase:
 
             if single_mid and mid != single_mid:
                 continue
-            if eq_filter_set and mid.lower() not in eq_filter_set:
-                continue
-            elif grp_filter_set:
-                resolved_grp = mach_group_map.get(mid, grp).lower()
-                if grp.lower() not in grp_filter_set and resolved_grp not in grp_filter_set:
+            if has_hier_scope:
+                if eq_filter_set:
+                    if mid.lower() not in eq_filter_set:
+                        continue
+                elif grp_filter_set:
+                    resolved_grp = mach_group_map.get(mid, grp).lower()
+                    if grp.lower() not in grp_filter_set and resolved_grp not in grp_filter_set:
+                        continue
+                else:
                     continue
             if tech_filter and tech_filter not in (str(r.get("technician_name") or "").strip(), str(r.get("technician_mat") or "").strip()):
                 continue

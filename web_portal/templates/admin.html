@@ -1588,8 +1588,22 @@ input:checked + .slider:before { transform: translateX(20px); }
                 <!-- Bulk & Group Assignment Bar -->
                 <div style="background:#F8FAFC; border:1px solid var(--border); border-radius:12px; padding:14px 16px; margin-bottom:16px; display:flex; flex-direction:column; gap:12px;">
                     <div style="display:flex; gap:10px; flex-wrap:wrap; align-items:center;">
-                        <input type="text" id="pr-search" class="form-control" style="flex:1; min-width:190px; max-width:280px;" placeholder="Rechercher machine / table..." oninput="prFilterRows()">
-                        <select id="pr-group-filter" class="form-control" style="width:auto; min-width:180px;" onchange="prFilterRows()">
+                        <input type="text" id="pr-search" class="form-control" style="flex:1; min-width:170px; max-width:240px;" placeholder="Rechercher machine / table..." oninput="prFilterRows()">
+                        <select id="pr-zone-filter" class="form-control" style="width:auto; min-width:150px;" onchange="prFilterRows()">
+                            <option value="All">Toutes les Zones</option>
+                            {% for z in hierarchy_overview.zones %}
+                            <option value="{{ z.name }}">{{ z.name }}</option>
+                            {% endfor %}
+                            <option value="Non affecté">Non affecté</option>
+                        </select>
+                        <select id="pr-type-filter" class="form-control" style="width:auto; min-width:140px;" onchange="prFilterRows()">
+                            <option value="All">Tous les Types</option>
+                            {% for tp in (hierarchy_overview.types | map(attribute='type_name') | unique | sort) %}
+                            <option value="{{ tp }}">{{ tp }}</option>
+                            {% endfor %}
+                            <option value="Non affecté">Non affecté</option>
+                        </select>
+                        <select id="pr-group-filter" class="form-control" style="width:auto; min-width:165px;" onchange="prFilterRows()">
                             <option value="All">Tous les groupes</option>
                             {% for g in (all_machines | map(attribute='group_name') | unique | sort) %}
                             {% if g %}
@@ -1597,7 +1611,7 @@ input:checked + .slider:before { transform: translateX(20px); }
                             {% endif %}
                             {% endfor %}
                         </select>
-                        <select id="pr-status-filter" class="form-control" style="width:auto; min-width:170px;" onchange="prFilterRows()">
+                        <select id="pr-status-filter" class="form-control" style="width:auto; min-width:160px;" onchange="prFilterRows()">
                             <option value="ALL">Toutes les machines</option>
                             <option value="ASSIGNED">Avec responsable</option>
                             <option value="UNASSIGNED">Sans responsable</option>
@@ -1638,9 +1652,11 @@ input:checked + .slider:before { transform: translateX(20px); }
                             {% for m in all_machines %}
                             <tr class="pr-row"
                                 data-machine-id="{{ m.machine_id|e }}"
+                                data-zone="{{ (m.project_name or 'Non affecté')|e }}"
+                                data-type="{{ (m.machine_type or 'Non affecté')|e }}"
                                 data-group="{{ (m.group_name or '')|e }}"
                                 data-assigned="{{ '1' if m.preventive_resp_id else '0' }}"
-                                data-search="{{ (m.machine_id ~ ' ' ~ (m.machine_name or '') ~ ' ' ~ (m.group_name or '') ~ ' ' ~ (m.preventive_resp_name or ''))|lower }}">
+                                data-search="{{ (m.machine_id ~ ' ' ~ (m.machine_name or '') ~ ' ' ~ (m.group_name or '') ~ ' ' ~ (m.project_name or '') ~ ' ' ~ (m.machine_type or '') ~ ' ' ~ (m.preventive_resp_name or ''))|lower }}">
                                 <td><input type="checkbox" class="pr-row-cb" value="{{ m.machine_id|e }}" onchange="prUpdateCheckedCount()"></td>
                                 <td>
                                     <div style="font-weight:800; color:var(--text); font-family:var(--font-mono); font-size:12.5px;">{{ m.machine_id }}</div>
@@ -6123,15 +6139,19 @@ function prFlash(msg, ok) {
 
 function prFilterRows() {
     var q = (document.getElementById('pr-search').value || '').trim().toLowerCase();
+    var zVal = document.getElementById('pr-zone-filter').value || 'All';
+    var tVal = document.getElementById('pr-type-filter').value || 'All';
     var grp = document.getElementById('pr-group-filter').value || 'All';
     var st = document.getElementById('pr-status-filter').value || 'ALL';
     var visible = 0;
     document.querySelectorAll('#pr-table .pr-row').forEach(function(tr) {
         var matchQ = !q || (tr.getAttribute('data-search') || '').indexOf(q) !== -1;
+        var matchZ = zVal === 'All' || (tr.getAttribute('data-zone') || '') === zVal;
+        var matchT = tVal === 'All' || (tr.getAttribute('data-type') || '') === tVal;
         var matchG = grp === 'All' || (tr.getAttribute('data-group') || '') === grp;
         var isAss = tr.getAttribute('data-assigned') === '1';
         var matchS = st === 'ALL' || (st === 'ASSIGNED' && isAss) || (st === 'UNASSIGNED' && !isAss);
-        var show = matchQ && matchG && matchS;
+        var show = matchQ && matchZ && matchT && matchG && matchS;
         tr.style.display = show ? '' : 'none';
         if (show) visible++;
     });

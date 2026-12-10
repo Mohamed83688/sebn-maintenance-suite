@@ -40,7 +40,8 @@ from core.attendance_manager import AttendanceManager
 from core.org_manager import OrgChartManager, POSITION_LEVELS, calculate_seniority
 from core.hierarchy_manager import (
     build_hierarchy_records, build_admin_hierarchy_overview, resolve_hierarchy_selection,
-    parse_multi_param, infer_project_from_group, infer_machine_type, load_project_config
+    parse_multi_param, infer_project_from_group, infer_machine_type, load_project_config,
+    record_matches_hierarchy
 )
 from web_portal.utils.export_helper import export_interventions_to_excel
 from web_portal.utils.email_service import send_simple_alert
@@ -4036,16 +4037,13 @@ def interventions():
     per_page    = 25
 
     hier = resolve_request_hierarchy()
-    matched_groups = set(hier["matched"]["groups"]) if hier["has_filter"] and hier["matched"].get("groups") is not None else None
-    matched_equips = set(hier["matched"]["equipments"]) if hier["has_filter"] and hier["matched"].get("equipments") is not None else None
 
     ints = ima_db.get_all_interventions(status if status != 'All' else None)
 
     if hier["has_filter"]:
         ints = [
             i for i in ints
-            if (matched_equips is not None and str(i.get('machine_id', '')).strip() in matched_equips)
-            or (matched_groups is not None and str(i.get('group_name', '')).strip() in matched_groups)
+            if record_matches_hierarchy(i.get('machine_id', ''), i.get('group_name', ''), hier)
         ]
 
     if search:
@@ -4414,8 +4412,6 @@ def machines():
     resp_filter = request.args.get('resp', 'All').strip()
 
     hier = resolve_request_hierarchy()
-    matched_groups = set(hier["matched"]["groups"]) if hier["has_filter"] and hier["matched"].get("groups") is not None else None
-    matched_equips = set(hier["matched"]["equipments"]) if hier["has_filter"] and hier["matched"].get("equipments") is not None else None
 
     machs = ima_db.search_machines(search, group if group != 'All' else None)
     if not machs and not search and group == 'All':
@@ -4425,8 +4421,7 @@ def machines():
     if hier["has_filter"]:
         machs = [
             m for m in machs
-            if (matched_equips is not None and str(m.get('machine_id', '')).strip() in matched_equips)
-            or (matched_groups is not None and str(m.get('group_name', '')).strip() in matched_groups)
+            if record_matches_hierarchy(m.get('machine_id', ''), m.get('group_name', ''), hier)
         ]
 
     enriched = ima_db.get_machines_enriched()
@@ -5231,8 +5226,6 @@ def pma_dashboard():
     df  = eng.current_df
 
     hier = resolve_request_hierarchy()
-    matched_groups = set(hier["matched"]["groups"]) if hier["has_filter"] and hier["matched"].get("groups") is not None else None
-    matched_equips = set(hier["matched"]["equipments"]) if hier["has_filter"] and hier["matched"].get("equipments") is not None else None
 
     tasks = []
     if df is not None and not df.empty:
@@ -5273,9 +5266,7 @@ def pma_dashboard():
             zone = str(r.get('Zone', sheet_name)).strip()
             grp_val = zone if zone and zone.lower() != 'nan' else sheet_name
             if hier["has_filter"]:
-                ok_e = (matched_equips is not None and equip in matched_equips)
-                ok_g = (matched_groups is not None and (sheet_name in matched_groups or grp_val in matched_groups))
-                if not (ok_e or ok_g):
+                if not (record_matches_hierarchy(equip, sheet_name, hier) or record_matches_hierarchy(equip, grp_val, hier)):
                     continue
 
             if search and search not in equip.lower() and search not in type_.lower():
