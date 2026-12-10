@@ -125,13 +125,43 @@ def load_project_config(active_base: Optional[str] = None) -> List[Dict[str, Any
     return []
 
 
+_IGNORED_SHEET_NAMES = {"NAN", "NONE", "", "ADMIN", "ROLE", "SIGNATURES", "SIGNATURE", "USER", "TOTAL", "SUMMARY"}
+
+
+def get_preventive_excel_groups(pma_engine=None) -> Dict[str, int]:
+    """Extracts unique sheet/group names and unique equipment counts from the active Preventive Excel."""
+    counts: Dict[str, set] = {}
+    canonical: Dict[str, str] = {}
+    if pma_engine is None or getattr(pma_engine, "current_df", None) is None or pma_engine.current_df.empty:
+        return {}
+    df = pma_engine.current_df
+    col_sheet = "Sheet" if "Sheet" in df.columns else ("sheet" if "sheet" in df.columns else ("Group" if "Group" in df.columns else None))
+    col_equip = "Equipment" if "Equipment" in df.columns else ("equipment" if "equipment" in df.columns else None)
+    if not col_sheet:
+        return {}
+    for _, row in df.iterrows():
+        grp = str(row.get(col_sheet, "") or "").strip()
+        grp_up = grp.upper()
+        if not grp or grp_up in _IGNORED_SHEET_NAMES or "SIGNATURE" in grp_up:
+            continue
+        gk = grp.lower()
+        canonical.setdefault(gk, grp)
+        bucket = counts.setdefault(gk, set())
+        if col_equip:
+            mid = str(row.get(col_equip, "") or "").strip()
+            if mid and mid.upper() not in _IGNORED_SHEET_NAMES:
+                bucket.add(mid)
+    return {canonical[gk]: len(mids) for gk, mids in counts.items()}
+
+
 def build_hierarchy_records(ima_db, pma_engine=None, active_base: Optional[str] = None) -> List[Dict[str, str]]:
     """
     Builds a deduplicated, sorted list of all assets with their 4-level hierarchy:
-      {project, machine_type, group, equipment, machine_name, sap_code}
-    Combines manual admin Zone/Type/Group rules, IMA database machines, and active PMA Excel schedules.
+      Project Zone (Admin) -> Type of Machine (Admin) -> Group (Preventive Excel) -> Equipment
+
+    Strictly respects Admin-created Projet Zones, Types, and Group assignments.
+    Unassigned Excel groups fall under 'Non affecté' instead of auto-guessed zones.
     """
-    config_projects = load_project_config(active_base)
     by_key: Dict[Tuple[str, str], Dict[str, str]] = {}
 
     try:
@@ -140,6 +170,15 @@ def build_hierarchy_records(ima_db, pma_engine=None, active_base: Optional[str] 
     except Exception:
         group_rules = {}
         manual_catalog = {"zones": [], "types": [], "groups": []}
+
+    valid_type_keys = {
+        (str(t.get("zone_name") or "").strip().lower(), str(t.get("type_name") or "").strip().lower()): (
+            str(t.get("zone_name") or "").strip(),
+            str(t.get("type_name") or "").strip(),
+        )
+        for t in manual_catalog.get("types", [])
+        if t.get("zone_name") and t.get("type_name")
+    }
 
     # 1. Read from IMA database machines
     try:
@@ -157,8 +196,13 @@ def build_hierarchy_records(ima_db, pma_engine=None, active_base: Optional[str] 
         if rule:
             proj, mtype = rule
         else:
-            proj = str(m.get("project_name") or "").strip() or infer_project_from_group(grp, config_projects=config_projects)
-            mtype = str(m.get("machine_type") or "").strip() or infer_machine_type(grp, mid, mname)
+            p_cur = str(m.get("project_name") or "").strip()
+            t_cur = str(m.get("machine_type") or "").strip()
+            pair_canon = valid_type_keys.get((p_cur.lower(), t_cur.lower()))
+            if pair_canon:
+                proj, mtype = pair_canon
+            else:
+                proj, mtype = "Non affecté", "Non affecté"
         sap_code = str(m.get("sap_code") or "").strip()
 
         key = (grp.lower(), mid.lower())
@@ -171,7 +215,7 @@ def build_hierarchy_records(ima_db, pma_engine=None, active_base: Optional[str] 
             "sap_code": sap_code,
         }
 
-    # 2. Enrich with active PMA Excel machines (e.g. if Excel has new items not yet synced)
+    # 2. Enrich with active PMA Excel machines (e.g. if Excel has items not yet synced)
     if pma_engine is not None and getattr(pma_engine, "current_df", None) is not None and not pma_engine.current_df.empty:
         df = pma_engine.current_df
         col_equip = "Equipment" if "Equipment" in df.columns else ("equipment" if "equipment" in df.columns else None)
@@ -180,10 +224,10 @@ def build_hierarchy_records(ima_db, pma_engine=None, active_base: Optional[str] 
             seen_df = set()
             for _, row in df.iterrows():
                 mid = str(row.get(col_equip, "")).strip()
-                if not mid or mid.lower() in ("nan", "none", "") or mid.upper() in ("ADMIN", "ROLE", "SIGNATURES", "SIGNATURE", "USER", "TOTAL"):
+                if not mid or mid.upper() in _IGNORED_SHEET_NAMES:
                     continue
                 grp = str(row.get(col_sheet, "") if col_sheet else "").strip() or str(row.get("Group", "")).strip() or "Général"
-                if "SIGNATURE" in grp.upper():
+                if grp.upper() in _IGNORED_SHEET_NAMES or "SIGNATURE" in grp.upper():
                     continue
                 pair = (grp.lower(), mid.lower())
                 if pair in seen_df:
@@ -197,10 +241,7 @@ def build_hierarchy_records(ima_db, pma_engine=None, active_base: Optional[str] 
                     if sap_val.lower() in ("nan", "none"):
                         sap_val = ""
                     rule = group_rules.get(grp.lower())
-                    proj, mtype = rule if rule else (
-                        infer_project_from_group(grp, config_projects=config_projects),
-                        infer_machine_type(grp, mid, mname),
-                    )
+                    proj, mtype = rule if rule else ("Non affecté", "Non affecté")
                     by_key[pair] = {
                         "project": proj,
                         "machine_type": mtype,
@@ -210,7 +251,7 @@ def build_hierarchy_records(ima_db, pma_engine=None, active_base: Optional[str] 
                         "sap_code": sap_val,
                     }
 
-    # 3. Include manual Zone > Type > Group entries that do not have machines yet
+    # 3. Include Admin Zone > Type > Group entries that do not have machines yet
     existing_groups = {r["group"].lower() for r in by_key.values() if r.get("group")}
     for g_row in manual_catalog.get("groups", []):
         z = str(g_row.get("zone_name") or "").strip()
@@ -255,70 +296,163 @@ def build_hierarchy_records(ima_db, pma_engine=None, active_base: Optional[str] 
 
     records = sorted(
         by_key.values(),
-        key=lambda r: (r["project"].upper(), r["machine_type"].upper(), r["group"].upper(), r["equipment"].upper()),
+        key=lambda r: (
+            (1 if r["project"] == "Non affecté" else 0),
+            r["project"].upper(),
+            r["machine_type"].upper(),
+            r["group"].upper(),
+            r["equipment"].upper(),
+        ),
     )
     return records
 
 
 def build_admin_hierarchy_overview(ima_db, pma_engine=None, active_base: Optional[str] = None) -> Dict[str, Any]:
-    """Builds consolidated Zone -> Type -> Group -> Machines catalog for Admin CRUD UI."""
-    records = build_hierarchy_records(ima_db, pma_engine=pma_engine, active_base=active_base)
+    """
+    Builds consolidated Admin Folder structure:
+      - zones: Strictly Admin-created Projet Zones
+      - types: Strictly Admin-created Types inside each Projet Zone
+      - groups: Admin-assigned groups inside each (Projet Zone > Type)
+      - excel_groups: ALL groups from active Preventive Excel (and DB) for checkbox assignment
+    """
     try:
         cat = ima_db.get_hierarchy_catalog() or {}
     except Exception:
         cat = {"zones": [], "types": [], "groups": []}
 
-    manual_zone_names = {str(z["name"]).strip().lower() for z in cat.get("zones", []) if z.get("name")}
-    manual_type_keys = {(str(t["zone_name"]).strip().lower(), str(t["type_name"]).strip().lower()) for t in cat.get("types", []) if t.get("zone_name") and t.get("type_name")}
-    manual_group_names = {str(g["group_name"]).strip().lower() for g in cat.get("groups", []) if g.get("group_name")}
+    excel_counts = get_preventive_excel_groups(pma_engine)
+    excel_lower_map = {k.lower(): (k, v) for k, v in excel_counts.items()}
 
-    zone_stats: Dict[str, Dict[str, Any]] = {}
-    type_stats: Dict[Tuple[str, str], Dict[str, Any]] = {}
-    group_stats: Dict[str, Dict[str, Any]] = {}
-    types_by_zone: Dict[str, set] = {}
-
+    # Count machines per group from DB + Excel
+    records = build_hierarchy_records(ima_db, pma_engine=pma_engine, active_base=active_base)
+    mach_count_by_group: Dict[str, set] = {}
+    all_known_groups: Dict[str, str] = {}
+    for g_name in excel_counts:
+        all_known_groups.setdefault(g_name.lower(), g_name)
     for r in records:
-        z = r.get("project", "").strip()
-        t = r.get("machine_type", "").strip()
         g = r.get("group", "").strip()
         eq = r.get("equipment", "").strip()
+        if not g or g == "Général":
+            continue
+        all_known_groups.setdefault(g.lower(), g)
+        if eq:
+            mach_count_by_group.setdefault(g.lower(), set()).add(eq)
+
+    # Admin Zones
+    zone_map: Dict[str, Dict[str, Any]] = {}
+    for z_row in cat.get("zones", []):
+        z = str(z_row.get("name") or "").strip()
         if z:
-            zs = zone_stats.setdefault(z, {"name": z, "is_manual": z.lower() in manual_zone_names, "types": set(), "groups": set(), "machines": 0})
-            if t:
-                zs["types"].add(t)
-                types_by_zone.setdefault(z, set()).add(t)
-            if g:
-                zs["groups"].add(g)
-            if eq:
-                zs["machines"] += 1
-        if z and t:
-            ts = type_stats.setdefault((z, t), {"zone_name": z, "type_name": t, "is_manual": (z.lower(), t.lower()) in manual_type_keys, "groups": set(), "machines": 0})
-            if g:
-                ts["groups"].add(g)
-            if eq:
-                ts["machines"] += 1
-        if g:
-            gs = group_stats.setdefault(g, {"zone_name": z, "machine_type": t, "group_name": g, "is_manual": g.lower() in manual_group_names, "machines": 0})
-            if eq:
-                gs["machines"] += 1
+            zone_map[z.lower()] = {
+                "name": z,
+                "is_manual": True,
+                "types": [],
+                "groups": set(),
+                "machines": 0,
+            }
+
+    # Admin Types inside Zones
+    type_map: Dict[Tuple[str, str], Dict[str, Any]] = {}
+    types_by_zone: Dict[str, List[str]] = {}
+    for t_row in cat.get("types", []):
+        z = str(t_row.get("zone_name") or "").strip()
+        t = str(t_row.get("type_name") or "").strip()
+        if not z or not t:
+            continue
+        if z.lower() not in zone_map:
+            zone_map[z.lower()] = {"name": z, "is_manual": True, "types": [], "groups": set(), "machines": 0}
+        z_canon = zone_map[z.lower()]["name"]
+        tk = (z_canon.lower(), t.lower())
+        if tk not in type_map:
+            type_map[tk] = {"zone_name": z_canon, "type_name": t, "is_manual": True, "groups": [], "machines": 0}
+            zone_map[z_canon.lower()]["types"].append(t)
+            types_by_zone.setdefault(z_canon, []).append(t)
+
+    # Admin Assigned Groups
+    assigned_by_group: Dict[str, Tuple[str, str, str]] = {}
+    groups_list: List[Dict[str, Any]] = []
+    for g_row in cat.get("groups", []):
+        z = str(g_row.get("zone_name") or "").strip()
+        t = str(g_row.get("machine_type") or "").strip()
+        g = str(g_row.get("group_name") or "").strip()
+        if not z or not t or not g:
+            continue
+        if z.lower() not in zone_map:
+            zone_map[z.lower()] = {"name": z, "is_manual": True, "types": [], "groups": set(), "machines": 0}
+        z_canon = zone_map[z.lower()]["name"]
+        tk = (z_canon.lower(), t.lower())
+        if tk not in type_map:
+            type_map[tk] = {"zone_name": z_canon, "type_name": t, "is_manual": True, "groups": [], "machines": 0}
+            zone_map[z_canon.lower()]["types"].append(t)
+            types_by_zone.setdefault(z_canon, []).append(t)
+
+        t_canon = type_map[tk]["type_name"]
+        m_cnt = len(mach_count_by_group.get(g.lower(), set())) or excel_lower_map.get(g.lower(), (g, 0))[1]
+        in_excel = g.lower() in excel_lower_map
+        assigned_by_group[g.lower()] = (z_canon, t_canon, g)
+        zone_map[z_canon.lower()]["groups"].add(g)
+        zone_map[z_canon.lower()]["machines"] += m_cnt
+        type_map[tk]["groups"].append(g)
+        type_map[tk]["machines"] += m_cnt
+        groups_list.append({
+            "zone_name": z_canon,
+            "machine_type": t_canon,
+            "group_name": g,
+            "is_manual": True,
+            "machines_count": m_cnt,
+            "in_excel": in_excel,
+        })
 
     zones_list = [
-        {"name": v["name"], "is_manual": v["is_manual"], "types_count": len(v["types"]), "groups_count": len(v["groups"]), "machines_count": v["machines"]}
-        for v in sorted(zone_stats.values(), key=lambda x: x["name"].upper())
+        {
+            "name": v["name"],
+            "is_manual": True,
+            "types_count": len(v["types"]),
+            "groups_count": len(v["groups"]),
+            "machines_count": v["machines"],
+        }
+        for v in sorted(zone_map.values(), key=lambda x: x["name"].upper())
     ]
     types_list = [
-        {"zone_name": v["zone_name"], "type_name": v["type_name"], "is_manual": v["is_manual"], "groups_count": len(v["groups"]), "machines_count": v["machines"]}
-        for v in sorted(type_stats.values(), key=lambda x: (x["zone_name"].upper(), x["type_name"].upper()))
+        {
+            "zone_name": v["zone_name"],
+            "type_name": v["type_name"],
+            "is_manual": True,
+            "groups_count": len(v["groups"]),
+            "groups": sorted(v["groups"], key=lambda s: s.upper()),
+            "machines_count": v["machines"],
+        }
+        for v in sorted(type_map.values(), key=lambda x: (x["zone_name"].upper(), x["type_name"].upper()))
     ]
-    groups_list = [
-        {"zone_name": v["zone_name"], "machine_type": v["machine_type"], "group_name": v["group_name"], "is_manual": v["is_manual"], "machines_count": v["machines"]}
-        for v in sorted(group_stats.values(), key=lambda x: (x["zone_name"].upper(), x["machine_type"].upper(), x["group_name"].upper()))
-    ]
+    groups_list.sort(key=lambda x: (x["zone_name"].upper(), x["machine_type"].upper(), x["group_name"].upper()))
+
+    # All Preventive Excel / DB groups with current assignment status
+    excel_groups = []
+    unassigned_count = 0
+    for gk, canon_g in sorted(all_known_groups.items(), key=lambda kv: kv[1].upper()):
+        in_excel = gk in excel_lower_map
+        display_name = excel_lower_map[gk][0] if in_excel else canon_g
+        m_cnt = excel_lower_map[gk][1] if in_excel else len(mach_count_by_group.get(gk, set()))
+        assigned = assigned_by_group.get(gk)
+        z_ass = assigned[0] if assigned else ""
+        t_ass = assigned[1] if assigned else ""
+        if not z_ass:
+            unassigned_count += 1
+        excel_groups.append({
+            "group_name": display_name,
+            "machines_count": m_cnt,
+            "zone_name": z_ass,
+            "machine_type": t_ass,
+            "in_excel": in_excel,
+        })
+
     tbz_clean = {k: sorted(v, key=lambda x: x.upper()) for k, v in sorted(types_by_zone.items(), key=lambda kv: kv[0].upper())}
     return {
         "zones": zones_list,
         "types": types_list,
         "groups": groups_list,
+        "excel_groups": excel_groups,
+        "unassigned_excel_count": unassigned_count,
         "types_by_zone": tbz_clean,
     }
 

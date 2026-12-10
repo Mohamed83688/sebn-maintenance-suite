@@ -1380,221 +1380,195 @@ input:checked + .slider:before { transform: translateX(20px); }
             </div>
         </div>
 
-        <!-- ── ZONES, TYPES & GROUPES (HIÉRARCHIE MANUELLE) ─────────────── -->
+        <!-- ── ZONES, TYPES & GROUPES (EXPLORATEUR DE DOSSIERS) ─────────────── -->
         <div id="panel-hierarchy" class="admin-panel">
+            <style>
+                .hf-top-stats {
+                    display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between;
+                    gap: 12px; margin-bottom: 16px;
+                    padding: 12px 16px; border-radius: 12px;
+                    background: #F8FAFC; border: 1px solid var(--border);
+                }
+                .hf-breadcrumb {
+                    display: flex; align-items: center; flex-wrap: wrap; gap: 8px;
+                    font-family: var(--font-display); font-size: 13px; font-weight: 700; color: var(--text);
+                }
+                .hf-crumb-pill {
+                    display: inline-flex; align-items: center; gap: 6px;
+                    padding: 4px 10px; border-radius: 8px;
+                    background: #FFFFFF; border: 1px solid var(--border); font-size: 12px;
+                }
+                .hf-crumb-pill.active { background: var(--primary-light); border-color: var(--primary-border); color: var(--primary); }
+                .hf-explorer-grid {
+                    display: grid;
+                    grid-template-columns: minmax(220px, 1fr) minmax(230px, 1fr) minmax(290px, 1.45fr);
+                    gap: 16px;
+                    margin-bottom: 20px;
+                }
+                @media (max-width: 1120px) {
+                    .hf-explorer-grid { grid-template-columns: 1fr; }
+                }
+                .hf-col {
+                    background: #FFFFFF; border: 1.5px solid var(--border); border-radius: 14px;
+                    display: flex; flex-direction: column; overflow: hidden; min-height: 410px; max-height: 560px;
+                    box-shadow: var(--shadow-xs);
+                }
+                .hf-col-hdr {
+                    padding: 12px 14px; background: #F8FAFC; border-bottom: 1px solid var(--border);
+                    display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-shrink: 0;
+                }
+                .hf-col-title {
+                    font-family: var(--font-display); font-size: 12.5px; font-weight: 800;
+                    color: var(--primary); display: flex; align-items: center; gap: 7px;
+                    min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+                }
+                .hf-col-add {
+                    padding: 10px 12px; border-bottom: 1px solid var(--border); background: #FFFFFF;
+                    display: flex; gap: 6px; align-items: center; flex-shrink: 0;
+                }
+                .hf-col-add input { font-size: 12.5px; padding: 7px 10px; flex: 1; min-width: 0; }
+                .hf-col-body {
+                    flex: 1; overflow-y: auto; padding: 10px; display: flex; flex-direction: column; gap: 6px;
+                }
+                .hf-folder-row {
+                    display: flex; align-items: center; justify-content: space-between; gap: 8px;
+                    padding: 10px 12px; border-radius: 10px; border: 1px solid var(--border);
+                    background: #FFFFFF; cursor: pointer; transition: all 0.14s ease;
+                }
+                .hf-folder-row:hover { border-color: var(--primary-border); background: #FAF8FF; }
+                .hf-folder-row.active {
+                    background: var(--primary-light); border-color: var(--primary);
+                    box-shadow: 0 2px 8px var(--primary-glow);
+                }
+                .hf-folder-left { display: flex; align-items: center; gap: 9px; min-width: 0; flex: 1; }
+                .hf-folder-icon { font-size: 16px; color: #D97706; flex-shrink: 0; }
+                .hf-folder-row.active .hf-folder-icon { color: var(--primary); }
+                .hf-folder-name { font-size: 13px; font-weight: 700; color: var(--text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+                .hf-folder-sub { font-size: 11px; color: var(--text-sec); margin-top: 1px; }
+                .hf-row-actions { display: flex; gap: 4px; flex-shrink: 0; }
+                .hf-grp-label {
+                    display: flex; align-items: center; gap: 10px;
+                    padding: 9px 11px; border-radius: 10px; border: 1px solid var(--border);
+                    background: #FFFFFF; cursor: pointer; transition: all 0.14s ease;
+                    user-select: none; -webkit-user-select: none;
+                }
+                .hf-grp-label:hover { border-color: var(--primary-border); background: #F8FAFC; }
+                .hf-grp-label.is-checked { background: #ECFDF5; border-color: #6EE7B7; }
+                .hf-grp-label input[type="checkbox"] {
+                    width: 17px; height: 17px; accent-color: var(--primary); flex-shrink: 0; cursor: pointer;
+                }
+                .hf-grp-info { flex: 1; min-width: 0; }
+                .hf-grp-name { font-size: 12.5px; font-weight: 700; color: var(--text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+                .hf-grp-meta { font-size: 10.5px; color: var(--text-sec); display: flex; align-items: center; gap: 6px; flex-wrap: wrap; margin-top: 2px; }
+                .hf-filter-tabs { display: flex; gap: 6px; flex-wrap: wrap; padding: 8px 12px; border-bottom: 1px solid var(--border); background: #FAFBFF; }
+                .hf-pill-btn {
+                    padding: 4px 10px; border-radius: 999px; font-size: 11px; font-weight: 700;
+                    border: 1px solid var(--border); background: #FFFFFF; color: var(--text-sec); cursor: pointer;
+                }
+                .hf-pill-btn.active { background: var(--primary); border-color: var(--primary); color: #FFFFFF; }
+                .hf-col-footer {
+                    padding: 10px 12px; border-top: 1px solid var(--border); background: #F8FAFC;
+                    display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; flex-shrink: 0;
+                }
+                .hf-empty-col {
+                    margin: auto; text-align: center; padding: 28px 16px; color: var(--text-dim); font-size: 12.5px;
+                }
+                .hf-empty-col i { font-size: 28px; display: block; margin-bottom: 8px; opacity: 0.55; }
+                .hf-tree-summary {
+                    display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: 12px;
+                }
+                .hf-tree-card {
+                    border: 1px solid var(--border); border-radius: 12px; padding: 14px; background: #FAFBFD;
+                }
+            </style>
+
             <div class="settings-card">
-                <div class="settings-header">
-                    <div class="settings-title"><i class="fa-solid fa-layer-group"></i> Gestion Manuelle : Zone &rarr; Type de Machine &rarr; Groupe</div>
-                    <div class="settings-desc">Créez ou modifiez manuellement vos Zones/Projets et Types de Machines, puis ajoutez ou réaffectez des Groupes sous chaque couple <strong>Zone &gt; Type</strong>. Les changements mettent à jour tous les filtres et le parc machines immédiatement.</div>
+                <div class="settings-header" style="margin-bottom:14px;">
+                    <div class="settings-title"><i class="fa-solid fa-folder-tree"></i> Dossiers : Projet / Zone &rarr; Type &rarr; Groupes Excel Préventif</div>
+                    <div class="settings-desc">
+                        <strong>Étape 1 :</strong> Créez vos dossiers <strong>Projet / Zone</strong>. &nbsp;
+                        <strong>Étape 2 :</strong> Ouvrez un Projet et créez ses sous-dossiers <strong>Type de Machine</strong>. &nbsp;
+                        <strong>Étape 3 :</strong> Dans chaque Type, cochez les <strong>Groupes de machines</strong> issus du fichier Excel préventif.
+                    </div>
                 </div>
 
-                <!-- 1 & 2: Zones & Types -->
-                <div class="grid-2" style="gap:20px; margin-bottom:24px;">
-                    <!-- ZONES -->
-                    <div style="background:#F8FAFC; border:1px solid var(--border); border-radius:12px; padding:16px;">
-                        <div style="font-weight:800; font-size:13.5px; color:var(--primary); margin-bottom:10px; display:flex; align-items:center; gap:7px;">
-                            <i class="fa-solid fa-map-location-dot"></i> 1. Zones / Projets
+                <div id="hf-status-banner" style="display:none; padding:10px 14px; border-radius:10px; margin-bottom:14px; font-size:12.5px; font-weight:700;"></div>
+
+                <!-- Breadcrumb & Live Stats -->
+                <div class="hf-top-stats">
+                    <div class="hf-breadcrumb" id="hf-breadcrumb">
+                        <span class="hf-crumb-pill active"><i class="fa-solid fa-folder"></i> Projets / Zones</span>
+                    </div>
+                    <div style="display:flex; gap:8px; flex-wrap:wrap; align-items:center;" id="hf-counters"></div>
+                </div>
+
+                <!-- 3-Column Interactive Folder Explorer -->
+                <div class="hf-explorer-grid">
+                    <!-- Column 1: Projet / Zone Folders -->
+                    <div class="hf-col">
+                        <div class="hf-col-hdr">
+                            <div class="hf-col-title"><i class="fa-solid fa-folder"></i> 1. Dossier Projet / Zone</div>
+                            <span class="badge badge-info" id="hf-zones-badge">0</span>
                         </div>
-                        <form method="POST" action="{{ url_for('admin_hierarchy_zone_save') }}" style="display:flex; gap:8px; margin-bottom:14px;">
-                            <input type="text" name="zone_name" class="form-control" placeholder="Nouvelle zone (ex: W520, KSK_NEW...)" required>
-                            <button type="submit" class="btn btn-primary btn-sm" style="white-space:nowrap;">
-                                <i class="fa-solid fa-plus"></i> Ajouter Zone
+                        <form class="hf-col-add" onsubmit="return hfCreateZone(event);">
+                            <input type="text" id="hf-new-zone-input" class="form-control" placeholder="Nouveau Projet / Zone..." required>
+                            <button type="submit" class="btn btn-primary btn-xs" style="white-space:nowrap;">
+                                <i class="fa-solid fa-folder-plus"></i> Créer
                             </button>
                         </form>
-                        <div class="table-card" style="box-shadow:none; max-height:260px; overflow-y:auto;">
-                            <table class="data-table tech-table-mini">
-                                <thead>
-                                    <tr>
-                                        <th>Zone / Projet</th>
-                                        <th>Types</th>
-                                        <th>Groupes</th>
-                                        <th style="text-align:right;">Actions</th>
-                                    </tr>
-                                </thead>
-                                <tbody>
-                                    {% for z in hierarchy_overview.zones %}
-                                    <tr>
-                                        <td style="font-weight:700; color:var(--text);">
-                                            {{ z.name }}
-                                            {% if z.is_manual %}<span class="badge badge-info" style="font-size:9px; margin-left:4px;">Manuel</span>{% endif %}
-                                        </td>
-                                        <td>{{ z.types_count }}</td>
-                                        <td>{{ z.groups_count }}</td>
-                                        <td style="text-align:right; white-space:nowrap;">
-                                            <button type="button" class="btn btn-secondary btn-xs" title="Modifier / Renommer la zone"
-                                                    onclick="openRenameZoneModal('{{ z.name|e }}')">
-                                                <i class="fa-solid fa-pen"></i>
-                                            </button>
-                                            {% if z.is_manual %}
-                                            <form method="POST" action="{{ url_for('admin_hierarchy_zone_delete') }}" style="display:inline;" onsubmit="return confirm('Supprimer cette règle de zone manuelle ? Les machines existantes seront conservées.');">
-                                                <input type="hidden" name="zone_name" value="{{ z.name }}">
-                                                <button type="submit" class="btn btn-danger btn-xs" title="Supprimer règle manuelle"><i class="fa-solid fa-trash"></i></button>
-                                            </form>
-                                            {% endif %}
-                                        </td>
-                                    </tr>
-                                    {% else %}
-                                    <tr><td colspan="4" style="text-align:center; color:var(--text-sec);">Aucune zone trouvée.</td></tr>
-                                    {% endfor %}
-                                </tbody>
-                            </table>
-                        </div>
+                        <div class="hf-col-body" id="hf-zones-list"></div>
                     </div>
 
-                    <!-- TYPES BY ZONE -->
-                    <div style="background:#F8FAFC; border:1px solid var(--border); border-radius:12px; padding:16px;">
-                        <div style="font-weight:800; font-size:13.5px; color:var(--primary); margin-bottom:10px; display:flex; align-items:center; gap:7px;">
-                            <i class="fa-solid fa-gears"></i> 2. Types de Machine par Zone (Zone &gt; Type)
+                    <!-- Column 2: Types inside selected Projet / Zone -->
+                    <div class="hf-col">
+                        <div class="hf-col-hdr">
+                            <div class="hf-col-title" id="hf-types-col-title"><i class="fa-solid fa-folder-open"></i> 2. Types dans le Projet</div>
+                            <span class="badge badge-primary" id="hf-types-badge">0</span>
                         </div>
-                        <form method="POST" action="{{ url_for('admin_hierarchy_type_save') }}" style="display:flex; gap:8px; flex-wrap:wrap; margin-bottom:14px;">
-                            <input type="text" name="zone_name" list="hier-zones-list" class="form-control" style="flex:1; min-width:120px;" placeholder="Zone..." required>
-                            <input type="text" name="type_name" list="hier-all-types-list" class="form-control" style="flex:1; min-width:130px;" placeholder="Type (ex: KSK, KM...)" required>
-                            <button type="submit" class="btn btn-primary btn-sm" style="white-space:nowrap;">
-                                <i class="fa-solid fa-plus"></i> Ajouter Type
+                        <form class="hf-col-add" id="hf-add-type-form" onsubmit="return hfCreateType(event);">
+                            <input type="text" id="hf-new-type-input" class="form-control" placeholder="Nouveau Type (ex: KSK, KM...)" required>
+                            <button type="submit" class="btn btn-primary btn-xs" id="hf-add-type-btn" style="white-space:nowrap;">
+                                <i class="fa-solid fa-plus"></i> Type
                             </button>
                         </form>
-                        <div class="table-card" style="box-shadow:none; max-height:260px; overflow-y:auto;">
-                            <table class="data-table tech-table-mini">
-                                <thead>
-                                    <tr>
-                                        <th>Zone</th>
-                                        <th>Type de Machine</th>
-                                        <th>Groupes</th>
-                                        <th style="text-align:right;">Actions</th>
-                                    </tr>
-                                </thead>
-                                <tbody>
-                                    {% for tp in hierarchy_overview.types %}
-                                    <tr>
-                                        <td style="font-weight:600; color:var(--text-sec);">{{ tp.zone_name }}</td>
-                                        <td style="font-weight:700; color:var(--text);">
-                                            {{ tp.type_name }}
-                                            {% if tp.is_manual %}<span class="badge badge-info" style="font-size:9px; margin-left:4px;">Manuel</span>{% endif %}
-                                        </td>
-                                        <td>{{ tp.groups_count }}</td>
-                                        <td style="text-align:right; white-space:nowrap;">
-                                            <button type="button" class="btn btn-secondary btn-xs" title="Modifier ce type"
-                                                    onclick="openRenameTypeModal('{{ tp.zone_name|e }}', '{{ tp.type_name|e }}')">
-                                                <i class="fa-solid fa-pen"></i>
-                                            </button>
-                                            {% if tp.is_manual %}
-                                            <form method="POST" action="{{ url_for('admin_hierarchy_type_delete') }}" style="display:inline;" onsubmit="return confirm('Supprimer cette règle de type ?');">
-                                                <input type="hidden" name="zone_name" value="{{ tp.zone_name }}">
-                                                <input type="hidden" name="type_name" value="{{ tp.type_name }}">
-                                                <button type="submit" class="btn btn-danger btn-xs" title="Supprimer règle manuelle"><i class="fa-solid fa-trash"></i></button>
-                                            </form>
-                                            {% endif %}
-                                        </td>
-                                    </tr>
-                                    {% else %}
-                                    <tr><td colspan="4" style="text-align:center; color:var(--text-sec);">Aucun type défini.</td></tr>
-                                    {% endfor %}
-                                </tbody>
-                            </table>
+                        <div class="hf-col-body" id="hf-types-list"></div>
+                    </div>
+
+                    <!-- Column 3: Preventive Excel Groups Selection -->
+                    <div class="hf-col">
+                        <div class="hf-col-hdr">
+                            <div class="hf-col-title" id="hf-groups-col-title"><i class="fa-solid fa-file-excel" style="color:var(--success);"></i> 3. Groupes du Fichier Préventif</div>
+                            <span class="badge badge-success" id="hf-groups-badge">0</span>
+                        </div>
+                        <div class="hf-col-add">
+                            <input type="text" id="hf-excel-search" class="form-control" placeholder="Rechercher un groupe Excel..." oninput="hfRenderExcelGroups()">
+                            <button type="button" class="btn btn-secondary btn-xs" onclick="hfToggleVisibleGroups(true)" title="Tout cocher (affichés)">Tout +</button>
+                            <button type="button" class="btn btn-secondary btn-xs" onclick="hfToggleVisibleGroups(false)" title="Tout décocher (affichés)">Tout −</button>
+                        </div>
+                        <div class="hf-filter-tabs">
+                            <button type="button" class="hf-pill-btn active" onclick="hfSetExcelFilter('all', this)">Tous (<span id="hf-cnt-all">0</span>)</button>
+                            <button type="button" class="hf-pill-btn" onclick="hfSetExcelFilter('unassigned', this)">Non affectés (<span id="hf-cnt-unassigned">0</span>)</button>
+                            <button type="button" class="hf-pill-btn" onclick="hfSetExcelFilter('selected', this)">Dans ce Type (<span id="hf-cnt-selected">0</span>)</button>
+                        </div>
+                        <div class="hf-col-body" id="hf-excel-groups-list"></div>
+                        <div class="hf-col-footer">
+                            <span style="font-size:12px; font-weight:700; color:var(--text-sec);" id="hf-sel-summary">0 groupe(s) sélectionné(s)</span>
+                            <button type="button" class="btn btn-primary btn-sm" id="hf-save-groups-btn" onclick="hfSaveTypeGroups()" disabled>
+                                <i class="fa-solid fa-floppy-disk"></i> Enregistrer dans ce Type
+                            </button>
                         </div>
                     </div>
                 </div>
 
-                <!-- 3: ADD / ASSIGN GROUP FOR ZONE > TYPE -->
-                <div style="background:#FFFFFF; border:1.5px solid #CBD5E1; border-radius:12px; padding:18px; margin-bottom:22px;">
-                    <div style="font-weight:800; font-size:14px; color:var(--primary); margin-bottom:12px; display:flex; align-items:center; gap:8px;">
-                        <i class="fa-solid fa-folder-plus"></i> 3. Ajouter ou Affecter un Groupe pour (Zone &gt; Type)
-                    </div>
-                    <form method="POST" action="{{ url_for('admin_hierarchy_group_save') }}">
-                        <div class="grid-4" style="display:grid; grid-template-columns:repeat(auto-fit, minmax(190px, 1fr)); gap:12px; margin-bottom:12px;">
-                            <div class="form-group" style="margin-bottom:0;">
-                                <label class="form-label">Zone / Projet *</label>
-                                <input type="text" name="zone_name" id="hier-add-grp-zone" list="hier-zones-list"
-                                       class="form-control" placeholder="Sélectionner ou saisir Zone..."
-                                       oninput="updateTypeSuggestionsForZone(this.value, 'hier-zone-types-datalist')" required>
-                            </div>
-                            <div class="form-group" style="margin-bottom:0;">
-                                <label class="form-label">Type de Machine *</label>
-                                <input type="text" name="machine_type" id="hier-add-grp-type" list="hier-zone-types-datalist"
-                                       class="form-control" placeholder="Type de cette zone (ex: KSK)..." required>
-                            </div>
-                            <div class="form-group" style="margin-bottom:0;">
-                                <label class="form-label">Nom du Groupe *</label>
-                                <input type="text" name="group_name" list="hier-groups-datalist"
-                                       class="form-control" placeholder="Nouveau groupe ou existant..." required>
-                            </div>
-                            <div class="form-group" style="margin-bottom:0;">
-                                <label class="form-label">Équipement initial (Optionnel)</label>
-                                <input type="text" name="initial_machine_id"
-                                       class="form-control" placeholder="Ex: TS1700-NEW-01">
-                            </div>
+                <!-- Full Tree Summary -->
+                <div style="border-top:1px solid var(--border); padding-top:16px;">
+                    <div style="display:flex; align-items:center; justify-content:space-between; gap:10px; flex-wrap:wrap; margin-bottom:12px;">
+                        <div style="font-weight:800; font-size:13.5px; color:var(--text);">
+                            <i class="fa-solid fa-sitemap" style="color:var(--primary);"></i> Aperçu de l'Arborescence (Projet &rarr; Type &rarr; Groupes Excel)
                         </div>
-                        <button type="submit" class="btn btn-primary btn-sm">
-                            <i class="fa-solid fa-check"></i> Enregistrer le Groupe pour cette Zone &gt; Type
-                        </button>
-                    </form>
-                </div>
-
-                <!-- GROUPS MAPPING TABLE -->
-                <div style="display:flex; align-items:center; justify-content:space-between; gap:10px; flex-wrap:wrap; margin-bottom:10px;">
-                    <div style="font-weight:800; font-size:13.5px; color:var(--text);">
-                        <i class="fa-solid fa-sitemap" style="color:var(--primary);"></i> Arborescence des Groupes (Zone &gt; Type &gt; Groupe)
                     </div>
-                    <input type="text" id="hier-group-search" class="form-control" style="max-width:260px; padding:6px 12px; font-size:12.5px;"
-                           placeholder="Filtrer par zone, type ou groupe...">
+                    <div class="hf-tree-summary" id="hf-tree-summary"></div>
                 </div>
-                <div class="table-card" style="box-shadow:none;">
-                    <table class="data-table tech-table-mini" id="hier-groups-table">
-                        <thead>
-                            <tr>
-                                <th>Zone / Projet</th>
-                                <th>&rarr; Type de Machine</th>
-                                <th>&rarr; Groupe</th>
-                                <th>Machines</th>
-                                <th style="text-align:right;">Actions</th>
-                            </tr>
-                        </thead>
-                        <tbody>
-                            {% for g in hierarchy_overview.groups %}
-                            <tr>
-                                <td><span class="badge badge-info">{{ g.zone_name }}</span></td>
-                                <td style="font-weight:700; color:var(--primary);">{{ g.machine_type }}</td>
-                                <td style="font-weight:700; color:var(--text);">
-                                    {{ g.group_name }}
-                                    {% if g.is_manual %}<span class="badge badge-success" style="font-size:9px; margin-left:4px;">Configuré</span>{% endif %}
-                                </td>
-                                <td>{{ g.machines_count }}</td>
-                                <td style="text-align:right; white-space:nowrap;">
-                                    <button type="button" class="btn btn-secondary btn-xs"
-                                            onclick="openEditGroupHierModal('{{ g.zone_name|e }}', '{{ g.machine_type|e }}', '{{ g.group_name|e }}')"
-                                            title="Modifier Zone / Type ou renommer le groupe">
-                                        <i class="fa-solid fa-pen"></i> Modifier
-                                    </button>
-                                    {% if g.is_manual %}
-                                    <form method="POST" action="{{ url_for('admin_hierarchy_group_delete') }}" style="display:inline;" onsubmit="return confirm('Supprimer cette affectation manuelle ?');">
-                                        <input type="hidden" name="group_name" value="{{ g.group_name }}">
-                                        <button type="submit" class="btn btn-danger btn-xs" title="Réinitialiser règle manuelle">
-                                            <i class="fa-solid fa-trash"></i>
-                                        </button>
-                                    </form>
-                                    {% endif %}
-                                </td>
-                            </tr>
-                            {% else %}
-                            <tr><td colspan="5" style="text-align:center; color:var(--text-sec);">Aucun groupe configuré.</td></tr>
-                            {% endfor %}
-                        </tbody>
-                    </table>
-                </div>
-
-                <!-- Datalists for smart autocomplete -->
-                <datalist id="hier-zones-list">
-                    {% for z in hierarchy_overview.zones %}<option value="{{ z.name }}">{% endfor %}
-                </datalist>
-                <datalist id="hier-all-types-list">
-                    {% for tp in hierarchy_overview.types|unique(attribute='type_name') %}<option value="{{ tp.type_name }}">{% endfor %}
-                </datalist>
-                <datalist id="hier-zone-types-datalist">
-                    {% for tp in hierarchy_overview.types|unique(attribute='type_name') %}<option value="{{ tp.type_name }}">{% endfor %}
-                </datalist>
-                <datalist id="hier-groups-datalist">
-                    {% for g in hierarchy_overview.groups %}<option value="{{ g.group_name }}">{% endfor %}
-                </datalist>
             </div>
         </div>
 
@@ -3250,10 +3224,10 @@ input:checked + .slider:before { transform: translateX(20px); }
     <div class="modal-box" style="max-width:440px;">
         <div class="modal-close" onclick="closeModal('modal-hier-rename-zone')"><i class="fa-solid fa-xmark"></i></div>
         <h3 style="margin-bottom:6px; font-size:16px; font-weight:800;">Modifier la Zone / Projet</h3>
-        <form method="POST" action="{{ url_for('admin_hierarchy_zone_save') }}">
+        <form onsubmit="return hfSubmitRenameZone(event);">
             <input type="hidden" name="old_name" id="hier-rz-old">
             <div class="form-group" style="margin-bottom:16px;">
-                <label class="form-label">Nouveau nom de la Zone *</label>
+                <label class="form-label">Nouveau nom du Projet / Zone *</label>
                 <input type="text" name="zone_name" id="hier-rz-new" class="form-control" required>
             </div>
             <div style="display:flex; justify-content:flex-end; gap:10px;">
@@ -3268,10 +3242,10 @@ input:checked + .slider:before { transform: translateX(20px); }
     <div class="modal-box" style="max-width:440px;">
         <div class="modal-close" onclick="closeModal('modal-hier-rename-type')"><i class="fa-solid fa-xmark"></i></div>
         <h3 style="margin-bottom:6px; font-size:16px; font-weight:800;">Modifier le Type de Machine</h3>
-        <form method="POST" action="{{ url_for('admin_hierarchy_type_save') }}">
+        <form onsubmit="return hfSubmitRenameType(event);">
             <input type="hidden" name="old_type" id="hier-rt-old">
             <div class="form-group" style="margin-bottom:12px;">
-                <label class="form-label">Zone / Projet</label>
+                <label class="form-label">Projet / Zone</label>
                 <input type="text" name="zone_name" id="hier-rt-zone" class="form-control" readonly>
             </div>
             <div class="form-group" style="margin-bottom:16px;">
@@ -3280,34 +3254,6 @@ input:checked + .slider:before { transform: translateX(20px); }
             </div>
             <div style="display:flex; justify-content:flex-end; gap:10px;">
                 <button type="button" class="btn btn-secondary" onclick="closeModal('modal-hier-rename-type')">Annuler</button>
-                <button type="submit" class="btn btn-primary"><i class="fa-solid fa-floppy-disk"></i> Enregistrer</button>
-            </div>
-        </form>
-    </div>
-</div>
-
-<div class="modal-overlay" id="modal-hier-edit-group">
-    <div class="modal-box" style="max-width:480px;">
-        <div class="modal-close" onclick="closeModal('modal-hier-edit-group')"><i class="fa-solid fa-xmark"></i></div>
-        <h3 style="margin-bottom:6px; font-size:16px; font-weight:800;">Modifier l'affectation du Groupe (Zone &gt; Type)</h3>
-        <form method="POST" action="{{ url_for('admin_hierarchy_group_save') }}">
-            <input type="hidden" name="original_group_name" id="hier-eg-orig">
-            <div class="form-group" style="margin-bottom:12px;">
-                <label class="form-label">Zone / Projet *</label>
-                <input type="text" name="zone_name" id="hier-eg-zone" list="hier-zones-list" class="form-control"
-                       oninput="updateTypeSuggestionsForZone(this.value, 'hier-eg-types-datalist')" required>
-            </div>
-            <div class="form-group" style="margin-bottom:12px;">
-                <label class="form-label">Type de Machine *</label>
-                <input type="text" name="machine_type" id="hier-eg-type" list="hier-eg-types-datalist" class="form-control" required>
-                <datalist id="hier-eg-types-datalist"></datalist>
-            </div>
-            <div class="form-group" style="margin-bottom:16px;">
-                <label class="form-label">Nom du Groupe *</label>
-                <input type="text" name="group_name" id="hier-eg-group" class="form-control" required>
-            </div>
-            <div style="display:flex; justify-content:flex-end; gap:10px;">
-                <button type="button" class="btn btn-secondary" onclick="closeModal('modal-hier-edit-group')">Annuler</button>
                 <button type="submit" class="btn btn-primary"><i class="fa-solid fa-floppy-disk"></i> Enregistrer</button>
             </div>
         </form>
@@ -5645,21 +5591,390 @@ function exportAttendanceExcel() {
 </div>
 
 <script>
-const HIER_TYPES_BY_ZONE = {{ hierarchy_overview.types_by_zone | tojson | safe }};
-const HIER_ALL_TYPES = {{ (hierarchy_overview.types | map(attribute='type_name') | unique | list) | tojson | safe }};
+var HF_OVERVIEW = {{ hierarchy_overview | tojson | safe }};
+var HF_STATE = {
+    selectedZone: '',
+    selectedType: '',
+    excelFilter: 'all',
+    checkedSet: {}
+};
 
-function updateTypeSuggestionsForZone(zoneVal, datalistId) {
-    const dl = document.getElementById(datalistId);
-    if (!dl) return;
-    const zKey = Object.keys(HIER_TYPES_BY_ZONE).find(k => k.toLowerCase() === (zoneVal || '').trim().toLowerCase());
-    const opts = zKey && HIER_TYPES_BY_ZONE[zKey] ? HIER_TYPES_BY_ZONE[zKey] : HIER_ALL_TYPES;
-    dl.innerHTML = opts.map(t => `<option value="${String(t).replace(/"/g, '&quot;')}">`).join('');
+function _hfEsc(s) {
+    return String(s || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+}
+
+function hfFlash(msg, ok) {
+    var el = document.getElementById('hf-status-banner');
+    if (!el) return;
+    el.textContent = msg;
+    el.style.display = 'block';
+    el.style.background = ok ? 'var(--success-bg)' : 'var(--danger-bg)';
+    el.style.color = ok ? 'var(--success)' : 'var(--danger)';
+    el.style.border = ok ? '1px solid var(--success-border)' : '1px solid var(--danger-border)';
+    clearTimeout(window.__hfTimer);
+    window.__hfTimer = setTimeout(function() { el.style.display = 'none'; }, 4000);
+}
+
+function hfSyncSelectionFromOverview() {
+    var zones = HF_OVERVIEW.zones || [];
+    if (!zones.length) {
+        HF_STATE.selectedZone = '';
+        HF_STATE.selectedType = '';
+        HF_STATE.checkedSet = {};
+        return;
+    }
+    var foundZone = zones.some(function(z) { return z.name === HF_STATE.selectedZone; });
+    if (!foundZone) {
+        HF_STATE.selectedZone = zones[0].name;
+    }
+    var typesInZone = (HF_OVERVIEW.types || []).filter(function(t) { return t.zone_name === HF_STATE.selectedZone; });
+    var foundType = typesInZone.some(function(t) { return t.type_name === HF_STATE.selectedType; });
+    if (!foundType) {
+        HF_STATE.selectedType = typesInZone.length ? typesInZone[0].type_name : '';
+    }
+    HF_STATE.checkedSet = {};
+    if (HF_STATE.selectedZone && HF_STATE.selectedType) {
+        (HF_OVERVIEW.excel_groups || []).forEach(function(g) {
+            if (g.zone_name === HF_STATE.selectedZone && g.machine_type === HF_STATE.selectedType) {
+                HF_STATE.checkedSet[g.group_name] = true;
+            }
+        });
+    }
+}
+
+function hfSelectZone(zoneName) {
+    HF_STATE.selectedZone = zoneName;
+    HF_STATE.selectedType = '';
+    hfSyncSelectionFromOverview();
+    hfRenderAll();
+}
+
+function hfSelectType(typeName) {
+    HF_STATE.selectedType = typeName;
+    hfSyncSelectionFromOverview();
+    hfRenderAll();
+}
+
+function hfRenderAll() {
+    var zones = HF_OVERVIEW.zones || [];
+    var allTypes = HF_OVERVIEW.types || [];
+    var excelGroups = HF_OVERVIEW.excel_groups || [];
+    var unassignedCount = HF_OVERVIEW.unassigned_excel_count || 0;
+    var assignedExcelCount = excelGroups.length - unassignedCount;
+
+    // 1. Breadcrumb & Counters
+    var bc = document.getElementById('hf-breadcrumb');
+    if (bc) {
+        var bcHtml = '<span class="hf-crumb-pill active"><i class="fa-solid fa-folder"></i> Projets</span>';
+        if (HF_STATE.selectedZone) {
+            bcHtml += '<i class="fa-solid fa-chevron-right" style="font-size:10px; color:var(--text-dim);"></i>'
+                   + '<span class="hf-crumb-pill active"><i class="fa-solid fa-folder-open"></i> ' + _hfEsc(HF_STATE.selectedZone) + '</span>';
+        }
+        if (HF_STATE.selectedType) {
+            bcHtml += '<i class="fa-solid fa-chevron-right" style="font-size:10px; color:var(--text-dim);"></i>'
+                   + '<span class="hf-crumb-pill active"><i class="fa-solid fa-gears"></i> ' + _hfEsc(HF_STATE.selectedType) + '</span>';
+        }
+        bc.innerHTML = bcHtml;
+    }
+    var cntEl = document.getElementById('hf-counters');
+    if (cntEl) {
+        cntEl.innerHTML = '<span class="badge badge-info">' + zones.length + ' Projet(s)</span>'
+            + '<span class="badge badge-primary">' + allTypes.length + ' Type(s)</span>'
+            + '<span class="badge ' + (unassignedCount > 0 ? 'badge-warning' : 'badge-success') + '">'
+            + assignedExcelCount + ' / ' + excelGroups.length + ' Groupe(s) Excel classés'
+            + (unassignedCount > 0 ? ' · ' + unassignedCount + ' à classer' : '') + '</span>';
+    }
+
+    // 2. Column 1: Zones
+    var zBadge = document.getElementById('hf-zones-badge');
+    if (zBadge) zBadge.textContent = zones.length;
+    var zList = document.getElementById('hf-zones-list');
+    if (zList) {
+        if (!zones.length) {
+            zList.innerHTML = '<div class="hf-empty-col"><i class="fa-solid fa-folder-plus"></i>Créez votre premier dossier Projet / Zone ci-dessus (ex: W520, V530...).</div>';
+        } else {
+            zList.innerHTML = zones.map(function(z) {
+                var isAct = z.name === HF_STATE.selectedZone;
+                var zEnc = encodeURIComponent(z.name);
+                return '<div class="hf-folder-row ' + (isAct ? 'active' : '') + '" onclick="hfSelectZone(decodeURIComponent(\'' + zEnc + '\'))">'
+                    + '<div class="hf-folder-left">'
+                    + '<i class="fa-solid ' + (isAct ? 'fa-folder-open' : 'fa-folder') + ' hf-folder-icon"></i>'
+                    + '<div style="min-width:0;">'
+                    + '<div class="hf-folder-name" title="' + _hfEsc(z.name) + '">' + _hfEsc(z.name) + '</div>'
+                    + '<div class="hf-folder-sub">' + z.types_count + ' type(s) · ' + z.groups_count + ' groupe(s)</div>'
+                    + '</div></div>'
+                    + '<div class="hf-row-actions" onclick="event.stopPropagation();">'
+                    + '<button type="button" class="btn btn-secondary btn-xs" title="Renommer" onclick="openRenameZoneModal(decodeURIComponent(\'' + zEnc + '\'))"><i class="fa-solid fa-pen"></i></button>'
+                    + '<button type="button" class="btn btn-danger btn-xs" title="Supprimer ce projet" onclick="hfDeleteZone(decodeURIComponent(\'' + zEnc + '\'))"><i class="fa-solid fa-trash"></i></button>'
+                    + '</div></div>';
+            }).join('');
+        }
+    }
+
+    // 3. Column 2: Types inside selected Zone
+    var typesInZone = allTypes.filter(function(t) { return t.zone_name === HF_STATE.selectedZone; });
+    var tColTitle = document.getElementById('hf-types-col-title');
+    if (tColTitle) {
+        tColTitle.innerHTML = '<i class="fa-solid fa-folder-open"></i> ' + (HF_STATE.selectedZone ? ('2. Types : ' + _hfEsc(HF_STATE.selectedZone)) : '2. Types dans le Projet');
+    }
+    var tBadge = document.getElementById('hf-types-badge');
+    if (tBadge) tBadge.textContent = typesInZone.length;
+    var addTypeInput = document.getElementById('hf-new-type-input');
+    var addTypeBtn = document.getElementById('hf-add-type-btn');
+    if (addTypeInput) addTypeInput.disabled = !HF_STATE.selectedZone;
+    if (addTypeBtn) addTypeBtn.disabled = !HF_STATE.selectedZone;
+
+    var tList = document.getElementById('hf-types-list');
+    if (tList) {
+        if (!HF_STATE.selectedZone) {
+            tList.innerHTML = '<div class="hf-empty-col"><i class="fa-solid fa-arrow-left"></i>Créez ou cliquez sur un Projet / Zone à gauche.</div>';
+        } else if (!typesInZone.length) {
+            tList.innerHTML = '<div class="hf-empty-col"><i class="fa-solid fa-gears"></i>Aucun Type dans « ' + _hfEsc(HF_STATE.selectedZone) + ' ».<br>Ajoutez un Type ci-dessus (ex: KSK, KM, Optique).</div>';
+        } else {
+            var zEnc = encodeURIComponent(HF_STATE.selectedZone);
+            tList.innerHTML = typesInZone.map(function(tp) {
+                var isAct = tp.type_name === HF_STATE.selectedType;
+                var tEnc = encodeURIComponent(tp.type_name);
+                return '<div class="hf-folder-row ' + (isAct ? 'active' : '') + '" onclick="hfSelectType(decodeURIComponent(\'' + tEnc + '\'))">'
+                    + '<div class="hf-folder-left">'
+                    + '<i class="fa-solid ' + (isAct ? 'fa-folder-open' : 'fa-folder') + ' hf-folder-icon"></i>'
+                    + '<div style="min-width:0;">'
+                    + '<div class="hf-folder-name" title="' + _hfEsc(tp.type_name) + '">' + _hfEsc(tp.type_name) + '</div>'
+                    + '<div class="hf-folder-sub">' + tp.groups_count + ' groupe(s) · ' + tp.machines_count + ' mach.</div>'
+                    + '</div></div>'
+                    + '<div class="hf-row-actions" onclick="event.stopPropagation();">'
+                    + '<button type="button" class="btn btn-secondary btn-xs" title="Renommer Type" onclick="openRenameTypeModal(decodeURIComponent(\'' + zEnc + '\'), decodeURIComponent(\'' + tEnc + '\'))"><i class="fa-solid fa-pen"></i></button>'
+                    + '<button type="button" class="btn btn-danger btn-xs" title="Supprimer Type" onclick="hfDeleteType(decodeURIComponent(\'' + zEnc + '\'), decodeURIComponent(\'' + tEnc + '\'))"><i class="fa-solid fa-trash"></i></button>'
+                    + '</div></div>';
+            }).join('');
+        }
+    }
+
+    // 4. Column 3: Excel Groups + 5. Tree Summary
+    hfRenderExcelGroups();
+    hfRenderTreeSummary();
+}
+
+function hfSetExcelFilter(mode, btnEl) {
+    HF_STATE.excelFilter = mode;
+    document.querySelectorAll('#panel-hierarchy .hf-pill-btn').forEach(function(b) { b.classList.remove('active'); });
+    if (btnEl) btnEl.classList.add('active');
+    hfRenderExcelGroups();
+}
+
+function hfGetVisibleExcelGroups() {
+    var excelGroups = HF_OVERVIEW.excel_groups || [];
+    var searchEl = document.getElementById('hf-excel-search');
+    var q = searchEl ? (searchEl.value || '').trim().toLowerCase() : '';
+    return excelGroups.filter(function(g) {
+        if (q && g.group_name.toLowerCase().indexOf(q) === -1) return false;
+        if (HF_STATE.excelFilter === 'unassigned') return !g.zone_name;
+        if (HF_STATE.excelFilter === 'selected') return !!HF_STATE.checkedSet[g.group_name];
+        return true;
+    });
+}
+
+function hfRenderExcelGroups() {
+    var excelGroups = HF_OVERVIEW.excel_groups || [];
+    var hasTarget = Boolean(HF_STATE.selectedZone && HF_STATE.selectedType);
+    var colTitle = document.getElementById('hf-groups-col-title');
+    if (colTitle) {
+        colTitle.innerHTML = hasTarget
+            ? '<i class="fa-solid fa-file-excel" style="color:var(--success);"></i> 3. ' + _hfEsc(HF_STATE.selectedZone) + ' &gt; ' + _hfEsc(HF_STATE.selectedType)
+            : '<i class="fa-solid fa-file-excel" style="color:var(--success);"></i> 3. Groupes du Fichier Préventif';
+    }
+    var checkedCount = Object.keys(HF_STATE.checkedSet).filter(function(k) { return HF_STATE.checkedSet[k]; }).length;
+    var gBadge = document.getElementById('hf-groups-badge');
+    if (gBadge) gBadge.textContent = checkedCount + ' sélect.';
+    var cAll = document.getElementById('hf-cnt-all');
+    var cUn = document.getElementById('hf-cnt-unassigned');
+    var cSel = document.getElementById('hf-cnt-selected');
+    if (cAll) cAll.textContent = excelGroups.length;
+    if (cUn) cUn.textContent = excelGroups.filter(function(g) { return !g.zone_name; }).length;
+    if (cSel) cSel.textContent = checkedCount;
+
+    var saveBtn = document.getElementById('hf-save-groups-btn');
+    if (saveBtn) saveBtn.disabled = !hasTarget;
+    var sumEl = document.getElementById('hf-sel-summary');
+    if (sumEl) {
+        sumEl.textContent = hasTarget
+            ? (checkedCount + ' groupe(s) pour « ' + HF_STATE.selectedZone + ' > ' + HF_STATE.selectedType + ' »')
+            : 'Sélectionnez un Projet et un Type';
+    }
+
+    var list = document.getElementById('hf-excel-groups-list');
+    if (!list) return;
+    if (!hasTarget) {
+        list.innerHTML = '<div class="hf-empty-col"><i class="fa-solid fa-hand-pointer"></i>Ouvrez un dossier <strong>Projet / Zone</strong> puis sélectionnez un <strong>Type</strong> pour y choisir les groupes Excel.</div>';
+        return;
+    }
+    var visible = hfGetVisibleExcelGroups();
+    if (!visible.length) {
+        list.innerHTML = '<div class="hf-empty-col"><i class="fa-solid fa-filter"></i>Aucun groupe Excel ne correspond au filtre.</div>';
+        return;
+    }
+    list.innerHTML = visible.map(function(g) {
+        var isChecked = !!HF_STATE.checkedSet[g.group_name];
+        var gEnc = encodeURIComponent(g.group_name);
+        var statusBadge = '';
+        if (g.zone_name === HF_STATE.selectedZone && g.machine_type === HF_STATE.selectedType) {
+            statusBadge = '<span class="badge badge-success" style="font-size:9px;">Dans ce Type</span>';
+        } else if (g.zone_name) {
+            statusBadge = '<span class="badge badge-neutral" style="font-size:9px;">Actuel: ' + _hfEsc(g.zone_name) + ' &gt; ' + _hfEsc(g.machine_type) + '</span>';
+        } else {
+            statusBadge = '<span class="badge badge-warning" style="font-size:9px;">Non affecté</span>';
+        }
+        return '<label class="hf-grp-label ' + (isChecked ? 'is-checked' : '') + '">'
+            + '<input type="checkbox" ' + (isChecked ? 'checked' : '') + ' onchange="hfToggleGroupCheck(decodeURIComponent(\'' + gEnc + '\'), this.checked)">'
+            + '<div class="hf-grp-info">'
+            + '<div class="hf-grp-name" title="' + _hfEsc(g.group_name) + '">' + _hfEsc(g.group_name) + '</div>'
+            + '<div class="hf-grp-meta"><span>' + g.machines_count + ' machine(s)</span>' + statusBadge + '</div>'
+            + '</div></label>';
+    }).join('');
+}
+
+function hfToggleGroupCheck(groupName, isChecked) {
+    if (isChecked) {
+        HF_STATE.checkedSet[groupName] = true;
+    } else {
+        delete HF_STATE.checkedSet[groupName];
+    }
+    hfRenderExcelGroups();
+}
+
+function hfToggleVisibleGroups(stateBool) {
+    if (!HF_STATE.selectedZone || !HF_STATE.selectedType) return;
+    hfGetVisibleExcelGroups().forEach(function(g) {
+        if (stateBool) {
+            HF_STATE.checkedSet[g.group_name] = true;
+        } else {
+            delete HF_STATE.checkedSet[g.group_name];
+        }
+    });
+    hfRenderExcelGroups();
+}
+
+function hfRenderTreeSummary() {
+    var box = document.getElementById('hf-tree-summary');
+    if (!box) return;
+    var zones = HF_OVERVIEW.zones || [];
+    var allTypes = HF_OVERVIEW.types || [];
+    if (!zones.length) {
+        box.innerHTML = '<div style="color:var(--text-sec); font-size:12.5px;">Aucun Projet / Zone créé pour le moment.</div>';
+        return;
+    }
+    box.innerHTML = zones.map(function(z) {
+        var tps = allTypes.filter(function(t) { return t.zone_name === z.name; });
+        var tHtml = tps.length ? tps.map(function(tp) {
+            var grps = tp.groups || [];
+            var gHtml = grps.length
+                ? grps.map(function(gn) { return '<span class="badge badge-success" style="font-size:10px; margin:2px;">' + _hfEsc(gn) + '</span>'; }).join('')
+                : '<span style="font-size:11px; color:var(--text-dim);">Aucun groupe sélectionné</span>';
+            return '<div style="margin-top:8px; padding:8px 10px; background:#FFFFFF; border:1px solid var(--border); border-radius:8px;">'
+                + '<div style="font-size:12px; font-weight:700; color:var(--primary); margin-bottom:4px;"><i class="fa-solid fa-folder-open"></i> ' + _hfEsc(tp.type_name) + '</div>'
+                + '<div>' + gHtml + '</div></div>';
+        }).join('') : '<div style="font-size:11.5px; color:var(--text-dim); margin-top:6px;">Aucun Type créé</div>';
+        return '<div class="hf-tree-card">'
+            + '<div style="font-family:var(--font-display); font-size:13.5px; font-weight:800; color:var(--text); display:flex; align-items:center; gap:7px;">'
+            + '<i class="fa-solid fa-folder" style="color:#D97706;"></i> ' + _hfEsc(z.name)
+            + '</div>' + tHtml + '</div>';
+    }).join('');
+}
+
+async function hfPostJson(url, payload, onOk) {
+    try {
+        var res = await fetch(url, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json', 'X-Requested-With': 'XMLHttpRequest' },
+            body: JSON.stringify(payload)
+        });
+        var data = await res.json();
+        if (res.ok && data.success) {
+            if (data.overview) {
+                HF_OVERVIEW = data.overview;
+                hfSyncSelectionFromOverview();
+                hfRenderAll();
+            }
+            hfFlash(data.message || 'Enregistré avec succès.', true);
+            if (onOk) onOk(data);
+        } else {
+            hfFlash(data.message || 'Erreur lors de la mise à jour.', false);
+        }
+    } catch (err) {
+        hfFlash('Erreur réseau lors de l\'enregistrement.', false);
+    }
+}
+
+function hfCreateZone(e) {
+    if (e) e.preventDefault();
+    var inp = document.getElementById('hf-new-zone-input');
+    var name = inp ? inp.value.trim() : '';
+    if (!name) return false;
+    HF_STATE.selectedZone = name;
+    HF_STATE.selectedType = '';
+    hfPostJson("{{ url_for('admin_hierarchy_zone_save') }}", { zone_name: name }, function() {
+        if (inp) inp.value = '';
+    });
+    return false;
+}
+
+function hfDeleteZone(zoneName) {
+    if (!confirm('Supprimer le Projet / Zone « ' + zoneName + ' » ainsi que ses sous-dossiers Types ?')) return;
+    if (HF_STATE.selectedZone === zoneName) {
+        HF_STATE.selectedZone = '';
+        HF_STATE.selectedType = '';
+    }
+    hfPostJson("{{ url_for('admin_hierarchy_zone_delete') }}", { zone_name: zoneName });
+}
+
+function hfCreateType(e) {
+    if (e) e.preventDefault();
+    if (!HF_STATE.selectedZone) {
+        hfFlash('Sélectionnez d\'abord un Projet / Zone.', false);
+        return false;
+    }
+    var inp = document.getElementById('hf-new-type-input');
+    var tname = inp ? inp.value.trim() : '';
+    if (!tname) return false;
+    HF_STATE.selectedType = tname;
+    hfPostJson("{{ url_for('admin_hierarchy_type_save') }}", { zone_name: HF_STATE.selectedZone, type_name: tname }, function() {
+        if (inp) inp.value = '';
+    });
+    return false;
+}
+
+function hfDeleteType(zoneName, typeName) {
+    if (!confirm('Supprimer le Type « ' + typeName + ' » du Projet « ' + zoneName + ' » ?')) return;
+    if (HF_STATE.selectedType === typeName) HF_STATE.selectedType = '';
+    hfPostJson("{{ url_for('admin_hierarchy_type_delete') }}", { zone_name: zoneName, type_name: typeName });
+}
+
+function hfSaveTypeGroups() {
+    if (!HF_STATE.selectedZone || !HF_STATE.selectedType) return;
+    var groups = Object.keys(HF_STATE.checkedSet).filter(function(k) { return HF_STATE.checkedSet[k]; });
+    hfPostJson("{{ url_for('admin_hierarchy_type_assign_groups') }}", {
+        zone_name: HF_STATE.selectedZone,
+        machine_type: HF_STATE.selectedType,
+        group_names: groups
+    });
 }
 
 function openRenameZoneModal(zoneName) {
     document.getElementById('hier-rz-old').value = zoneName;
     document.getElementById('hier-rz-new').value = zoneName;
     openModal('modal-hier-rename-zone');
+}
+
+function hfSubmitRenameZone(e) {
+    if (e) e.preventDefault();
+    var oldN = document.getElementById('hier-rz-old').value.trim();
+    var newN = document.getElementById('hier-rz-new').value.trim();
+    if (!newN) return false;
+    if (HF_STATE.selectedZone === oldN) HF_STATE.selectedZone = newN;
+    hfPostJson("{{ url_for('admin_hierarchy_zone_save') }}", { old_name: oldN, zone_name: newN }, function() {
+        closeModal('modal-hier-rename-zone');
+    });
+    return false;
 }
 
 function openRenameTypeModal(zoneName, typeName) {
@@ -5669,26 +5984,22 @@ function openRenameTypeModal(zoneName, typeName) {
     openModal('modal-hier-rename-type');
 }
 
-function openEditGroupHierModal(zoneName, typeName, groupName) {
-    document.getElementById('hier-eg-orig').value = groupName;
-    document.getElementById('hier-eg-zone').value = zoneName;
-    document.getElementById('hier-eg-type').value = typeName;
-    document.getElementById('hier-eg-group').value = groupName;
-    updateTypeSuggestionsForZone(zoneName, 'hier-eg-types-datalist');
-    openModal('modal-hier-edit-group');
+function hfSubmitRenameType(e) {
+    if (e) e.preventDefault();
+    var zN = document.getElementById('hier-rt-zone').value.trim();
+    var oldT = document.getElementById('hier-rt-old').value.trim();
+    var newT = document.getElementById('hier-rt-new').value.trim();
+    if (!zN || !newT) return false;
+    if (HF_STATE.selectedType === oldT) HF_STATE.selectedType = newT;
+    hfPostJson("{{ url_for('admin_hierarchy_type_save') }}", { zone_name: zN, old_type: oldT, type_name: newT }, function() {
+        closeModal('modal-hier-rename-type');
+    });
+    return false;
 }
 
-(function() {
-    const grpSearch = document.getElementById('hier-group-search');
-    const grpTable = document.getElementById('hier-groups-table');
-    if (grpSearch && grpTable) {
-        grpSearch.addEventListener('input', function() {
-            const q = (this.value || '').trim().toLowerCase();
-            grpTable.querySelectorAll('tbody tr').forEach(tr => {
-                tr.style.display = tr.textContent.toLowerCase().includes(q) ? '' : 'none';
-            });
-        });
-    }
-})();
+document.addEventListener('DOMContentLoaded', function() {
+    hfSyncSelectionFromOverview();
+    hfRenderAll();
+});
 </script>
 {% endblock %}

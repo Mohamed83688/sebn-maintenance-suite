@@ -114,6 +114,10 @@ ima_config = IMAConfig()
 
 IMA_DB_PATH = os.path.join(ima_config.active_base, "IMA.db")
 ima_db = IMADatabase(IMA_DB_PATH)
+try:
+    ima_db.sync_machines_with_admin_hierarchy()
+except Exception:
+    pass
 
 # Centralized User & Auth Manager (OWNER, ADMIN, TECHNICIAN, USER)
 user_mgr = UserManager(db_path=IMA_DB_PATH, data_dir=pma_config.active_base)
@@ -270,30 +274,14 @@ def sync_pma_machines_to_ima(df=None):
         return 0
 
 def enrich_machines_hierarchy_and_sap(machine_map=None):
-    """Populates project_name, machine_type, and optional SAP link on machines table, respecting manual Admin rules."""
+    """Populates SAP links and synchronizes machines strictly with Admin hierarchy_groups rules."""
     try:
-        cfg_projects = load_project_config(pma_config.active_base)
-        group_rules = ima_db.get_hierarchy_group_rules_map() or {}
-        all_m = ima_db.get_all_machines()
-        sap_from_map = {}
+        ima_db.sync_machines_with_admin_hierarchy()
         if isinstance(machine_map, dict):
             for mid, info in machine_map.items():
-                if info.get("sap_code"):
-                    sap_from_map[mid] = info["sap_code"]
-        for m in all_m:
-            mid = m.get("machine_id", "")
-            grp = str(m.get("group_name", "") or "").strip()
-            mname = m.get("machine_name", mid)
-            rule = group_rules.get(grp.lower())
-            sap_val = sap_from_map.get(mid, "")
-            if rule:
-                ima_db.update_single_machine_hierarchy(mid, rule[0], rule[1])
+                sap_val = info.get("sap_code")
                 if sap_val:
                     ima_db.link_machine_sap(mid, sap_val)
-            else:
-                proj = m.get("project_name") or infer_project_from_group(grp, config_projects=cfg_projects)
-                mtype = m.get("machine_type") or infer_machine_type(grp, mid, mname)
-                ima_db.update_machine_hierarchy(mid, project_name=proj, machine_type=mtype, sap_code=sap_val)
     except Exception as e:
         logger.warning(f"enrich_machines_hierarchy_and_sap warning: {e}")
 
@@ -4914,7 +4902,8 @@ def admin_hierarchy_zone_save():
         msg = f"Zone '{zone_name}' ajoutée avec succès."
 
     if _wants_json_response():
-        return jsonify({'success': ok, 'message': msg}), 200 if ok else 400
+        ov = build_admin_hierarchy_overview(ima_db, get_pma_engine(), pma_config.active_base)
+        return jsonify({'success': ok, 'message': msg, 'overview': ov}), 200 if ok else 400
     flash(msg if ok else "Erreur lors de l'enregistrement de la zone.", "success" if ok else "danger")
     return redirect(url_for('admin') + '#hierarchy')
 
@@ -4926,7 +4915,8 @@ def admin_hierarchy_zone_delete():
     ok = ima_db.delete_hierarchy_zone(zone_name)
     msg = f"Règle manuelle de zone '{zone_name}' supprimée." if ok else "Zone introuvable."
     if _wants_json_response():
-        return jsonify({'success': ok, 'message': msg}), 200 if ok else 400
+        ov = build_admin_hierarchy_overview(ima_db, get_pma_engine(), pma_config.active_base)
+        return jsonify({'success': ok, 'message': msg, 'overview': ov}), 200 if ok else 400
     flash(msg, "warning" if ok else "danger")
     return redirect(url_for('admin') + '#hierarchy')
 
@@ -4951,7 +4941,8 @@ def admin_hierarchy_type_save():
         msg = f"Type '{type_name}' ajouté sous la zone '{zone_name}'."
 
     if _wants_json_response():
-        return jsonify({'success': ok, 'message': msg}), 200 if ok else 400
+        ov = build_admin_hierarchy_overview(ima_db, get_pma_engine(), pma_config.active_base)
+        return jsonify({'success': ok, 'message': msg, 'overview': ov}), 200 if ok else 400
     flash(msg if ok else "Erreur lors de l'enregistrement du type.", "success" if ok else "danger")
     return redirect(url_for('admin') + '#hierarchy')
 
@@ -4964,8 +4955,36 @@ def admin_hierarchy_type_delete():
     ok = ima_db.delete_hierarchy_type(zone_name, type_name)
     msg = f"Règle de type '{type_name}' supprimée pour '{zone_name}'." if ok else "Type introuvable."
     if _wants_json_response():
-        return jsonify({'success': ok, 'message': msg}), 200 if ok else 400
+        ov = build_admin_hierarchy_overview(ima_db, get_pma_engine(), pma_config.active_base)
+        return jsonify({'success': ok, 'message': msg, 'overview': ov}), 200 if ok else 400
     flash(msg, "warning" if ok else "danger")
+    return redirect(url_for('admin') + '#hierarchy')
+
+@app.route('/admin/hierarchy/type/assign-groups', methods=['POST'])
+@admin_required
+def admin_hierarchy_type_assign_groups():
+    data = request.get_json(silent=True) if request.is_json else request.form
+    zone_name = str(data.get('zone_name', '') or '').strip()
+    type_name = str(data.get('machine_type', '') or data.get('type_name', '') or '').strip()
+    if request.is_json:
+        raw_groups = data.get('group_names') or data.get('groups') or []
+        if isinstance(raw_groups, str):
+            raw_groups = [x.strip() for x in raw_groups.split(',') if x.strip()]
+    else:
+        raw_groups = request.form.getlist('group_names') or request.form.getlist('groups')
+
+    if not zone_name or not type_name:
+        if _wants_json_response():
+            return jsonify({'success': False, 'message': "Projet/Zone et Type sont obligatoires."}), 400
+        flash("Projet/Zone et Type sont obligatoires.", "danger")
+        return redirect(url_for('admin') + '#hierarchy')
+
+    ok = ima_db.set_hierarchy_type_groups(zone_name, type_name, list(raw_groups or []))
+    msg = f"{len(raw_groups or [])} groupe(s) enregistré(s) dans « {zone_name} > {type_name} »."
+    if _wants_json_response():
+        ov = build_admin_hierarchy_overview(ima_db, get_pma_engine(), pma_config.active_base)
+        return jsonify({'success': ok, 'message': msg, 'overview': ov}), 200 if ok else 400
+    flash(msg if ok else "Erreur lors de l'enregistrement des groupes.", "success" if ok else "danger")
     return redirect(url_for('admin') + '#hierarchy')
 
 @app.route('/admin/hierarchy/group/save', methods=['POST'])

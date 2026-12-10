@@ -1664,6 +1664,7 @@ class IMADatabase:
                 conn.execute("DELETE FROM hierarchy_groups WHERE zone_name = ?", (z,))
                 conn.execute("DELETE FROM hierarchy_types WHERE zone_name = ?", (z,))
                 conn.execute("DELETE FROM hierarchy_zones WHERE name = ?", (z,))
+                conn.execute("UPDATE machines SET project_name = '', machine_type = '' WHERE project_name = ?", (z,))
         self._retry_write(_do)
         return True
 
@@ -1707,6 +1708,7 @@ class IMADatabase:
             with self._conn() as conn:
                 conn.execute("DELETE FROM hierarchy_groups WHERE zone_name = ? AND machine_type = ?", (z, t))
                 conn.execute("DELETE FROM hierarchy_types WHERE zone_name = ? AND type_name = ?", (z, t))
+                conn.execute("UPDATE machines SET project_name = '', machine_type = '' WHERE project_name = ? AND machine_type = ?", (z, t))
         self._retry_write(_do)
         return True
 
@@ -1745,8 +1747,78 @@ class IMADatabase:
         def _do():
             with self._conn() as conn:
                 conn.execute("DELETE FROM hierarchy_groups WHERE group_name = ?", (g,))
+                conn.execute("UPDATE machines SET project_name = '', machine_type = '' WHERE group_name = ?", (g,))
         self._retry_write(_do)
         return True
+
+    def set_hierarchy_type_groups(self, zone_name: str, machine_type: str, group_names: list[str]) -> bool:
+        """Replaces the set of Excel/machine groups assigned under a (Zone > Type) folder."""
+        z = (zone_name or "").strip()
+        t = (machine_type or "").strip()
+        if not z or not t:
+            return False
+        cleaned = []
+        seen = set()
+        for raw_g in (group_names or []):
+            g = str(raw_g or "").strip()
+            if g and g.lower() not in seen:
+                seen.add(g.lower())
+                cleaned.append(g)
+        now_s = datetime.datetime.now().isoformat()
+        def _do():
+            with self._conn() as conn:
+                conn.execute("INSERT INTO hierarchy_zones (name, created_at) VALUES (?, ?) ON CONFLICT(name) DO NOTHING", (z, now_s))
+                conn.execute("INSERT INTO hierarchy_types (zone_name, type_name, created_at) VALUES (?, ?, ?) ON CONFLICT(zone_name, type_name) DO NOTHING", (z, t, now_s))
+                prev_rows = conn.execute(
+                    "SELECT group_name FROM hierarchy_groups WHERE zone_name = ? AND machine_type = ?",
+                    (z, t)
+                ).fetchall()
+                prev_groups = [str(r["group_name"]) for r in prev_rows if r["group_name"]]
+                conn.execute("DELETE FROM hierarchy_groups WHERE zone_name = ? AND machine_type = ?", (z, t))
+                for pg in prev_groups:
+                    if pg.lower() not in seen:
+                        conn.execute("UPDATE machines SET project_name = '', machine_type = '' WHERE group_name = ?", (pg,))
+                for g in cleaned:
+                    conn.execute("""
+                        INSERT INTO hierarchy_groups (zone_name, machine_type, group_name, updated_at)
+                        VALUES (?, ?, ?, ?)
+                        ON CONFLICT(group_name) DO UPDATE SET
+                            zone_name = excluded.zone_name,
+                            machine_type = excluded.machine_type,
+                            updated_at = excluded.updated_at
+                    """, (z, t, g, now_s))
+                    conn.execute("UPDATE machines SET project_name = ?, machine_type = ? WHERE group_name = ?", (z, t, g))
+        self._retry_write(_do)
+        return True
+
+    def sync_machines_with_admin_hierarchy(self) -> int:
+        """Applies admin hierarchy_groups rules to machines and clears legacy auto-guessed Zones/Types."""
+        def _do():
+            with self._conn() as conn:
+                rules = {
+                    str(r["group_name"]).strip().lower(): (str(r["zone_name"]).strip(), str(r["machine_type"]).strip())
+                    for r in conn.execute("SELECT zone_name, machine_type, group_name FROM hierarchy_groups").fetchall()
+                    if r["group_name"] and r["zone_name"] and r["machine_type"]
+                }
+                valid_types = {
+                    (str(r["zone_name"]).strip().lower(), str(r["type_name"]).strip().lower())
+                    for r in conn.execute("SELECT zone_name, type_name FROM hierarchy_types").fetchall()
+                }
+                rows = conn.execute("SELECT machine_id, group_name, project_name, machine_type FROM machines").fetchall()
+                for m in rows:
+                    mid = m["machine_id"]
+                    grp = str(m["group_name"] or "").strip()
+                    p_cur = str(m["project_name"] or "").strip()
+                    t_cur = str(m["machine_type"] or "").strip()
+                    rule = rules.get(grp.lower())
+                    if rule:
+                        if p_cur != rule[0] or t_cur != rule[1]:
+                            conn.execute("UPDATE machines SET project_name = ?, machine_type = ? WHERE machine_id = ?", (rule[0], rule[1], mid))
+                    elif p_cur or t_cur:
+                        if (p_cur.lower(), t_cur.lower()) not in valid_types:
+                            conn.execute("UPDATE machines SET project_name = '', machine_type = '' WHERE machine_id = ?", (mid,))
+        self._retry_write(_do)
+        return 1
 
     def update_single_machine_hierarchy(self, machine_id: str, project_name: str, machine_type: str, group_name: str = "") -> bool:
         """Admin: manually set a machine's Zone (project_name), Type (machine_type), and optionally Group."""
