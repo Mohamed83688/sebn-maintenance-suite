@@ -3,79 +3,140 @@
 {% set hf_uid = hf_id|default('sebn-hf') %}
 <style>
 .hf-wrap {
-  background: var(--surface, #fff);
+  background: var(--bg-card, #ffffff);
   border: 1px solid var(--border, #e2e8f0);
-  border-radius: 12px;
-  padding: 12px 14px;
-  margin-bottom: 12px;
+  border-top: 2.5px solid var(--primary-border, #ddd6fe);
+  border-radius: 14px;
+  padding: 15px 18px 16px;
+  margin-bottom: 16px;
+  box-shadow: var(--shadow-sm, 0 2px 8px rgba(15, 23, 42, 0.05));
 }
 .hf-header {
   display: flex;
   align-items: center;
   justify-content: space-between;
   flex-wrap: wrap;
-  gap: 8px;
-  margin-bottom: 10px;
+  gap: 10px;
+  margin-bottom: 12px;
+  padding-bottom: 10px;
+  border-bottom: 1px solid var(--border, #e8ecf4);
+}
+.hf-title-group {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
 }
 .hf-title {
   display: inline-flex;
   align-items: center;
   gap: 7px;
-  font-size: 12px;
-  font-weight: 700;
+  font-family: var(--font-display, inherit);
+  font-size: 11.5px;
+  font-weight: 800;
   color: var(--primary, #2E008B);
   text-transform: uppercase;
-  letter-spacing: 0.4px;
+  letter-spacing: 0.65px;
+}
+.hf-title-icon {
+  width: 24px;
+  height: 24px;
+  border-radius: 7px;
+  background: var(--primary-light, #f3f0ff);
+  color: var(--primary, #2E008B);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 11px;
 }
 .hf-breadcrumb {
-  display: flex;
+  display: inline-flex;
   align-items: center;
   flex-wrap: wrap;
   gap: 6px;
   font-size: 11px;
-  color: var(--text-muted, #64748b);
+  font-weight: 600;
+  color: var(--text-dim, #94a3b8);
 }
-.hf-reset-all {
+.hf-crumb-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 8px;
+  border-radius: 999px;
   background: #f8fafc;
   border: 1px solid var(--border, #e2e8f0);
-  color: var(--text-muted, #475569);
-  border-radius: 7px;
-  padding: 4px 10px;
+  color: var(--text-sec, #475569);
+  font-size: 10.5px;
+  font-weight: 700;
+}
+.hf-crumb-chip.active {
+  background: var(--primary-light, #f3f0ff);
+  border-color: var(--primary-border, #ddd6fe);
+  color: var(--primary, #2E008B);
+}
+.hf-reset-all {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  background: #ffffff;
+  border: 1px solid var(--border, #e2e8f0);
+  color: var(--text-sec, #475569);
+  border-radius: 8px;
+  padding: 5px 11px;
+  font-family: var(--font-display, inherit);
   font-size: 11px;
-  font-weight: 600;
+  font-weight: 700;
   cursor: pointer;
   transition: all 0.15s ease;
 }
-.hf-reset-all:hover { background: #eef2ff; color: var(--primary, #2E008B); border-color: #c7d2fe; }
+.hf-reset-all:hover {
+  background: var(--danger-bg, #fef2f2);
+  color: var(--danger, #b91c1c);
+  border-color: var(--danger-border, #fecaca);
+}
 .hf-grid {
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: 10px;
+  gap: 12px;
 }
 .hf-level {
   position: relative;
+  background: #f8fafc;
+  border: 1px solid var(--border, #e8ecf4);
+  border-radius: 11px;
+  padding: 9px 10px 10px;
+  transition: border-color 0.16s ease, background 0.16s ease;
+}
+.hf-level.has-selection {
+  background: #ffffff;
+  border-color: var(--primary-border, #ddd6fe);
 }
 .hf-label-row {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 6px;
-  margin-bottom: 5px;
+  margin-bottom: 7px;
 }
 .hf-step-label {
   display: inline-flex;
   align-items: center;
-  gap: 5px;
+  gap: 6px;
+  font-family: var(--font-display, inherit);
   font-size: 11px;
   font-weight: 700;
   color: var(--text, #0f172a);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 .hf-step-num {
-  width: 17px;
-  height: 17px;
-  border-radius: 50%;
+  width: 18px;
+  height: 18px;
+  border-radius: 6px;
   background: var(--primary, #2E008B);
-  color: #fff;
+  color: #ffffff;
   font-size: 10px;
   font-weight: 800;
   display: inline-flex;
@@ -84,25 +145,27 @@
   flex-shrink: 0;
 }
 .hf-badge {
+  font-family: var(--font-display, inherit);
   font-size: 10px;
   font-weight: 700;
-  padding: 1px 7px;
+  padding: 2px 8px;
   border-radius: 999px;
-  background: #f1f5f9;
+  background: #e2e8f0;
   color: #475569;
   white-space: nowrap;
+  flex-shrink: 0;
 }
 .hf-badge.active {
-  background: rgba(46, 0, 139, 0.12);
-  color: var(--primary, #2E008B);
+  background: var(--primary, #2E008B);
+  color: #ffffff;
 }
 .hf-trigger {
   width: 100%;
   min-height: 36px;
-  padding: 6px 10px;
+  padding: 6px 11px;
   border-radius: 8px;
-  border: 1px solid var(--border, #cbd5e1);
-  background: #fff;
+  border: 1px solid var(--border-h, #cbd5e1);
+  background: #ffffff;
   color: var(--text, #0f172a);
   font-size: 12px;
   font-weight: 600;
@@ -112,12 +175,20 @@
   gap: 8px;
   cursor: pointer;
   text-align: left;
-  transition: border-color 0.15s, box-shadow 0.15s;
+  transition: border-color 0.15s, box-shadow 0.15s, background 0.15s;
 }
-.hf-trigger:hover { border-color: var(--primary, #2E008B); }
+.hf-trigger:hover {
+  border-color: var(--primary, #2E008B);
+}
+.hf-trigger.has-selection {
+  background: var(--primary-light, #f3f0ff);
+  border-color: var(--primary-border, #ddd6fe);
+  color: var(--primary, #2E008B);
+  font-weight: 700;
+}
 .hf-trigger.open {
   border-color: var(--primary, #2E008B);
-  box-shadow: 0 0 0 3px rgba(46, 0, 139, 0.12);
+  box-shadow: 0 0 0 3px var(--primary-glow, rgba(46, 0, 139, 0.14));
 }
 .hf-trigger-text {
   overflow: hidden;
@@ -126,23 +197,26 @@
   flex: 1;
 }
 .hf-caret {
-  font-size: 10px;
-  color: var(--text-muted, #64748b);
+  font-size: 11px;
+  color: var(--text-dim, #94a3b8);
   transition: transform 0.15s;
   flex-shrink: 0;
 }
-.hf-trigger.open .hf-caret { transform: rotate(180deg); }
+.hf-trigger.open .hf-caret {
+  transform: rotate(180deg);
+  color: var(--primary, #2E008B);
+}
 .hf-dropdown {
   display: none;
   position: absolute;
-  top: calc(100% + 5px);
+  top: calc(100% + 4px);
   left: 0;
   right: 0;
-  min-width: 220px;
-  background: #fff;
-  border: 1px solid #cbd5e1;
-  border-radius: 10px;
-  box-shadow: 0 12px 30px rgba(15, 23, 42, 0.14);
+  min-width: 240px;
+  background: #ffffff;
+  border: 1px solid var(--border-h, #cbd5e1);
+  border-radius: 12px;
+  box-shadow: 0 16px 38px rgba(15, 23, 42, 0.16);
   z-index: 950;
   overflow: hidden;
   animation: hfFadeIn 0.12s ease-out;
@@ -153,19 +227,29 @@
   to { opacity: 1; transform: translateY(0); }
 }
 .hf-search-box {
-  padding: 8px;
+  position: relative;
+  padding: 8px 9px;
   border-bottom: 1px solid #f1f5f9;
   background: #f8fafc;
 }
+.hf-search-ico {
+  position: absolute;
+  left: 18px;
+  top: 50%;
+  transform: translateY(-50%);
+  font-size: 11px;
+  color: #94a3b8;
+  pointer-events: none;
+}
 .hf-search-input {
   width: 100%;
-  height: 30px;
-  padding: 4px 8px;
+  height: 31px;
+  padding: 4px 10px 4px 28px;
   border: 1px solid #cbd5e1;
-  border-radius: 6px;
+  border-radius: 7px;
   font-size: 12px;
   color: #0f172a;
-  background: #fff;
+  background: #ffffff;
   outline: none;
 }
 .hf-search-input:focus { border-color: var(--primary, #2E008B); }
@@ -174,9 +258,9 @@
   align-items: center;
   justify-content: space-between;
   gap: 6px;
-  padding: 6px 8px;
+  padding: 6px 9px;
   border-bottom: 1px solid #f1f5f9;
-  background: #fff;
+  background: #ffffff;
 }
 .hf-mini-btn {
   border: 1px solid #e2e8f0;
@@ -185,47 +269,92 @@
   font-size: 11px;
   font-weight: 700;
   border-radius: 6px;
-  padding: 3px 8px;
+  padding: 4px 8px;
   cursor: pointer;
   flex: 1;
   text-align: center;
+  transition: all 0.14s ease;
 }
-.hf-mini-btn:hover { background: #eef2ff; color: var(--primary, #2E008B); border-color: #c7d2fe; }
+.hf-mini-btn:hover {
+  background: var(--primary-light, #eef2ff);
+  color: var(--primary, #2E008B);
+  border-color: var(--primary-border, #c7d2fe);
+}
 .hf-list {
-  max-height: 220px;
+  max-height: 235px;
   overflow-y: auto;
-  padding: 4px;
+  padding: 5px;
 }
 .hf-item {
   display: flex;
   align-items: center;
   gap: 8px;
-  padding: 6px 8px;
-  border-radius: 6px;
+  padding: 7px 9px;
+  border-radius: 8px;
   cursor: pointer;
   font-size: 12px;
+  font-weight: 500;
   color: #0f172a;
   user-select: none;
+  -webkit-user-select: none;
+  transition: background 0.12s ease;
 }
 .hf-item:hover { background: #f1f5f9; }
+.hf-item.is-checked {
+  background: var(--primary-light, #f3f0ff);
+  color: var(--primary, #2E008B);
+  font-weight: 700;
+}
 .hf-item input[type="checkbox"] {
-  width: 14px;
-  height: 14px;
+  width: 15px;
+  height: 15px;
   accent-color: var(--primary, #2E008B);
   cursor: pointer;
   flex-shrink: 0;
 }
-.hf-item-sub {
-  font-size: 10px;
-  color: #64748b;
-  margin-left: auto;
+.hf-item-label {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
   white-space: nowrap;
 }
+.hf-item-sub {
+  font-size: 10px;
+  font-weight: 700;
+  padding: 1px 6px;
+  border-radius: 6px;
+  background: #f1f5f9;
+  color: #475569;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+.hf-item.is-checked .hf-item-sub {
+  background: #ffffff;
+  color: var(--primary, #2E008B);
+}
 .hf-empty {
-  padding: 12px 8px;
+  padding: 14px 8px;
   text-align: center;
-  font-size: 11px;
+  font-size: 11.5px;
   color: #94a3b8;
+}
+html.theme-mercedes .hf-wrap {
+  border-top-color: #00A19B;
+}
+html.theme-mercedes .hf-title {
+  color: #0F172A;
+}
+html.theme-mercedes .hf-title-icon {
+  background: #E6F7F6;
+  color: #0F766E;
+}
+html.theme-mercedes .hf-step-num {
+  background: linear-gradient(135deg, #0F172A 0%, #008B84 100%);
+}
+html.theme-mercedes .hf-badge.active {
+  background: #0F766E;
+  color: #ffffff;
 }
 @media (max-width: 1100px) {
   .hf-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
@@ -238,11 +367,18 @@
 
 <div class="hf-wrap" id="{{ hf_uid }}">
   <div class="hf-header">
-    <div class="hf-title">
-      <span>Filtrage Hiérarchique</span>
-      <span class="hf-breadcrumb">Zone / Projet &rarr; Type de Machine &rarr; Groupes &rarr; Équipement</span>
+    <div class="hf-title-group">
+      <div class="hf-title">
+        <span class="hf-title-icon"><i class="fa-solid fa-sliders"></i></span>
+        <span>Filtrage Hiérarchique</span>
+      </div>
+      <div class="hf-breadcrumb" data-hf-breadcrumb>
+        <span class="hf-crumb-chip">Zone / Projet &rarr; Type &rarr; Groupes &rarr; Équipement</span>
+      </div>
     </div>
-    <button type="button" class="hf-reset-all" data-hf-clear-all="1">Effacer la sélection hiérarchique</button>
+    <button type="button" class="hf-reset-all" data-hf-clear-all="1">
+      <i class="fa-solid fa-rotate-left"></i> Effacer la sélection
+    </button>
   </div>
 
   <div class="hf-grid">
@@ -254,10 +390,11 @@
       </div>
       <button type="button" class="hf-trigger" data-hf-trigger="project">
         <span class="hf-trigger-text" data-hf-summary="project">Toutes les zones / projets</span>
-        <span class="hf-caret">&#9662;</span>
+        <i class="fa-solid fa-chevron-down hf-caret"></i>
       </button>
       <div class="hf-dropdown" data-hf-menu="project">
         <div class="hf-search-box">
+          <i class="fa-solid fa-magnifying-glass hf-search-ico"></i>
           <input type="text" class="hf-search-input" placeholder="Rechercher une zone / projet..." data-hf-search="project">
         </div>
         <div class="hf-actions-bar">
@@ -276,10 +413,11 @@
       </div>
       <button type="button" class="hf-trigger" data-hf-trigger="machine_type">
         <span class="hf-trigger-text" data-hf-summary="machine_type">Tous les types</span>
-        <span class="hf-caret">&#9662;</span>
+        <i class="fa-solid fa-chevron-down hf-caret"></i>
       </button>
       <div class="hf-dropdown" data-hf-menu="machine_type">
         <div class="hf-search-box">
+          <i class="fa-solid fa-magnifying-glass hf-search-ico"></i>
           <input type="text" class="hf-search-input" placeholder="Rechercher un type..." data-hf-search="machine_type">
         </div>
         <div class="hf-actions-bar">
@@ -298,10 +436,11 @@
       </div>
       <button type="button" class="hf-trigger" data-hf-trigger="group">
         <span class="hf-trigger-text" data-hf-summary="group">Tous les groupes</span>
-        <span class="hf-caret">&#9662;</span>
+        <i class="fa-solid fa-chevron-down hf-caret"></i>
       </button>
       <div class="hf-dropdown" data-hf-menu="group">
         <div class="hf-search-box">
+          <i class="fa-solid fa-magnifying-glass hf-search-ico"></i>
           <input type="text" class="hf-search-input" placeholder="Rechercher un groupe..." data-hf-search="group">
         </div>
         <div class="hf-actions-bar">
@@ -320,10 +459,11 @@
       </div>
       <button type="button" class="hf-trigger" data-hf-trigger="equipment">
         <span class="hf-trigger-text" data-hf-summary="equipment">Tous les équipements</span>
-        <span class="hf-caret">&#9662;</span>
+        <i class="fa-solid fa-chevron-down hf-caret"></i>
       </button>
       <div class="hf-dropdown" data-hf-menu="equipment">
         <div class="hf-search-box">
+          <i class="fa-solid fa-magnifying-glass hf-search-ico"></i>
           <input type="text" class="hf-search-input" placeholder="Rechercher un équipement..." data-hf-search="equipment">
         </div>
         <div class="hf-actions-bar">
@@ -340,131 +480,178 @@
 
 <script>
 (function() {
-  const root = document.getElementById({{ hf_uid|tojson }});
+  var root = document.getElementById({{ hf_uid|tojson }});
   if (!root) return;
 
-  const RECORDS = {{ hierarchy.records|tojson }};
-  const state = {
+  var RECORDS = {{ hierarchy.records|tojson }};
+  var state = {
     project: new Set({{ (hierarchy.selected.projects or [])|tojson }}),
     machine_type: new Set({{ (hierarchy.selected.machine_types or [])|tojson }}),
     group: new Set({{ (hierarchy.selected.groups or [])|tojson }}),
     equipment: new Set({{ (hierarchy.selected.equipments or [])|tojson }})
   };
-  const ALL_LABELS = {
+  var ALL_LABELS = {
     project: 'Toutes les zones / projets',
     machine_type: 'Tous les types',
     group: 'Tous les groupes',
     equipment: 'Tous les équipements'
   };
-  const PARAM_NAMES = {
+  var PARAM_NAMES = {
     project: 'projects',
     machine_type: 'machine_types',
     group: 'groups',
     equipment: 'equipments'
   };
 
+  function _recGroup(r) { return r.group || r.group_name || ''; }
+  function _recEquip(r) { return r.equipment || r.machine_id || ''; }
+  function _esc(s) {
+    return String(s || '').replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;');
+  }
+
   function getFilteredPool(upToLevel) {
-    let pool = RECORDS;
+    var pool = RECORDS;
     if (upToLevel === 'project') return pool;
     if (state.project.size > 0) {
-      pool = pool.filter(r => state.project.has(r.project));
+      pool = pool.filter(function(r) { return state.project.has(r.project); });
     }
     if (upToLevel === 'machine_type') return pool;
     if (state.machine_type.size > 0) {
-      pool = pool.filter(r => state.machine_type.has(r.machine_type));
+      pool = pool.filter(function(r) { return state.machine_type.has(r.machine_type); });
     }
     if (upToLevel === 'group') return pool;
     if (state.group.size > 0) {
-      pool = pool.filter(r => state.group.has(r.group_name));
+      pool = pool.filter(function(r) { return state.group.has(_recGroup(r)); });
     }
     return pool;
   }
 
   function getAvailableValues(level) {
-    const pool = getFilteredPool(level);
-    const map = new Map();
-    for (const r of pool) {
-      let val = '', sub = '';
-      if (level === 'project') { val = r.project; }
-      else if (level === 'machine_type') { val = r.machine_type; sub = state.project.size !== 1 ? r.project : ''; }
-      else if (level === 'group') { val = r.group_name; sub = r.machine_type; }
-      else if (level === 'equipment') { val = r.machine_id; sub = r.group_name; }
+    var pool = getFilteredPool(level);
+    var map = new Map();
+    for (var i = 0; i < pool.length; i++) {
+      var r = pool[i];
+      var val = '', sub = '';
+      if (level === 'project') {
+        val = r.project || '';
+      } else if (level === 'machine_type') {
+        val = r.machine_type || '';
+        sub = state.project.size !== 1 ? (r.project || '') : '';
+      } else if (level === 'group') {
+        val = _recGroup(r);
+        sub = r.machine_type || '';
+      } else if (level === 'equipment') {
+        val = _recEquip(r);
+        sub = _recGroup(r);
+      }
       if (!val) continue;
       if (!map.has(val)) {
         map.set(val, { value: val, label: val, sub: sub });
       }
     }
-    return Array.from(map.values()).sort((a, b) => a.label.localeCompare(b.label, 'fr', { numeric: true }));
+    return Array.from(map.values()).sort(function(a, b) {
+      var aUn = a.label === 'Non affecté' ? 1 : 0;
+      var bUn = b.label === 'Non affecté' ? 1 : 0;
+      if (aUn !== bUn) return aUn - bUn;
+      return a.label.localeCompare(b.label, 'fr', { numeric: true });
+    });
   }
 
   function pruneInvalidSelections() {
-    for (const level of ['project', 'machine_type', 'group', 'equipment']) {
-      const valid = new Set(getAvailableValues(level).map(o => o.value));
-      for (const s of Array.from(state[level])) {
+    var levels = ['project', 'machine_type', 'group', 'equipment'];
+    for (var i = 0; i < levels.length; i++) {
+      var level = levels[i];
+      var valid = new Set(getAvailableValues(level).map(function(o) { return o.value; }));
+      Array.from(state[level]).forEach(function(s) {
         if (!valid.has(s)) state[level].delete(s);
-      }
+      });
     }
   }
 
   function renderLevel(level) {
-    const opts = getAvailableValues(level);
-    const listEl = root.querySelector(`[data-hf-list="${level}"]`);
-    const searchEl = root.querySelector(`[data-hf-search="${level}"]`);
-    const q = (searchEl ? searchEl.value : '').trim().toLowerCase();
+    var opts = getAvailableValues(level);
+    var listEl = root.querySelector('[data-hf-list="' + level + '"]');
+    var searchEl = root.querySelector('[data-hf-search="' + level + '"]');
+    var q = (searchEl ? searchEl.value : '').trim().toLowerCase();
 
-    const filteredOpts = q
-      ? opts.filter(o => o.label.toLowerCase().includes(q) || (o.sub && o.sub.toLowerCase().includes(q)))
+    var filteredOpts = q
+      ? opts.filter(function(o) {
+          return o.label.toLowerCase().indexOf(q) !== -1 || (o.sub && o.sub.toLowerCase().indexOf(q) !== -1);
+        })
       : opts;
 
     if (!filteredOpts.length) {
       listEl.innerHTML = '<div class="hf-empty">Aucun élément disponible</div>';
     } else {
-      listEl.innerHTML = filteredOpts.map(o => {
-        const checked = state[level].has(o.value) ? 'checked' : '';
-        const escVal = o.value.replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;');
-        const escSub = (o.sub || '').replace(/&/g, '&amp;').replace(/</g, '&lt;');
-        return `
-          <label class="hf-item">
-            <input type="checkbox" value="${escVal}" data-hf-cb="${level}" ${checked}>
-            <span>${escVal}</span>
-            ${escSub ? `<span class="hf-item-sub">${escSub}</span>` : ''}
-          </label>`;
+      listEl.innerHTML = filteredOpts.map(function(o) {
+        var isChk = state[level].has(o.value);
+        var escVal = _esc(o.value);
+        var escSub = _esc(o.sub);
+        return '<label class="hf-item ' + (isChk ? 'is-checked' : '') + '">'
+          + '<input type="checkbox" value="' + escVal + '" data-hf-cb="' + level + '" ' + (isChk ? 'checked' : '') + '>'
+          + '<span class="hf-item-label" title="' + escVal + '">' + escVal + '</span>'
+          + (escSub ? '<span class="hf-item-sub">' + escSub + '</span>' : '')
+          + '</label>';
       }).join('');
     }
 
-    const count = state[level].size;
-    const badge = root.querySelector(`[data-hf-badge="${level}"]`);
-    const summary = root.querySelector(`[data-hf-summary="${level}"]`);
+    var count = state[level].size;
+    var levelCard = root.querySelector('.hf-level[data-level="' + level + '"]');
+    var trig = root.querySelector('[data-hf-trigger="' + level + '"]');
+    var badge = root.querySelector('[data-hf-badge="' + level + '"]');
+    var summary = root.querySelector('[data-hf-summary="' + level + '"]');
     if (count === 0) {
-      badge.textContent = `Tous (${opts.length})`;
+      badge.textContent = 'Tous (' + opts.length + ')';
       badge.classList.remove('active');
+      if (trig) trig.classList.remove('has-selection');
+      if (levelCard) levelCard.classList.remove('has-selection');
       summary.textContent = ALL_LABELS[level];
     } else {
-      badge.textContent = `${count} / ${opts.length}`;
+      badge.textContent = count + ' / ' + opts.length;
       badge.classList.add('active');
-      const items = Array.from(state[level]);
-      summary.textContent = items.length <= 2 ? items.join(', ') : `${items.length} sélectionné(s)`;
+      if (trig) trig.classList.add('has-selection');
+      if (levelCard) levelCard.classList.add('has-selection');
+      var items = Array.from(state[level]);
+      summary.textContent = items.length <= 2 ? items.join(', ') : (items.length + ' sélectionné(s)');
+    }
+  }
+
+  function renderBreadcrumb() {
+    var bc = root.querySelector('[data-hf-breadcrumb]');
+    if (!bc) return;
+    var parts = [];
+    if (state.project.size) parts.push('<span class="hf-crumb-chip active">Zone: ' + _esc(Array.from(state.project).join(', ')) + '</span>');
+    if (state.machine_type.size) parts.push('<span class="hf-crumb-chip active">Type: ' + _esc(Array.from(state.machine_type).join(', ')) + '</span>');
+    if (state.group.size) parts.push('<span class="hf-crumb-chip active">Groupe: ' + _esc(Array.from(state.group).join(', ')) + '</span>');
+    if (state.equipment.size) parts.push('<span class="hf-crumb-chip active">Équip.: ' + state.equipment.size + '</span>');
+    if (!parts.length) {
+      bc.innerHTML = '<span class="hf-crumb-chip">Zone / Projet &rarr; Type &rarr; Groupes &rarr; Équipement</span>';
+    } else {
+      bc.innerHTML = parts.join('<span style="opacity:0.5;">&rarr;</span>');
     }
   }
 
   function syncHiddenInputs() {
-    const container = root.querySelector('[data-hf-hidden-inputs]');
-    let html = '';
-    for (const level of ['project', 'machine_type', 'group', 'equipment']) {
-      const name = PARAM_NAMES[level];
-      for (const val of state[level]) {
-        const esc = val.replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;');
-        html += `<input type="hidden" name="${name}" value="${esc}">`;
-      }
+    var container = root.querySelector('[data-hf-hidden-inputs]');
+    var html = '';
+    var levels = ['project', 'machine_type', 'group', 'equipment'];
+    for (var i = 0; i < levels.length; i++) {
+      var level = levels[i];
+      var name = PARAM_NAMES[level];
+      state[level].forEach(function(val) {
+        html += '<input type="hidden" name="' + name + '" value="' + _esc(val) + '">';
+      });
     }
     container.innerHTML = html;
   }
 
   function renderAll() {
     pruneInvalidSelections();
-    for (const level of ['project', 'machine_type', 'group', 'equipment']) {
-      renderLevel(level);
+    var levels = ['project', 'machine_type', 'group', 'equipment'];
+    for (var i = 0; i < levels.length; i++) {
+      renderLevel(levels[i]);
     }
+    renderBreadcrumb();
     syncHiddenInputs();
     if (typeof window.onHierarchyFilterChanged === 'function') {
       window.onHierarchyFilterChanged({
@@ -472,44 +659,44 @@
         machine_types: Array.from(state.machine_type),
         groups: Array.from(state.group),
         equipments: Array.from(state.equipment),
-        matched_equipments: getAvailableValues('equipment').map(o => o.value)
+        matched_equipments: getAvailableValues('equipment').map(function(o) { return o.value; })
       });
     }
   }
 
   root.addEventListener('click', function(e) {
-    const trig = e.target.closest('[data-hf-trigger]');
+    var trig = e.target.closest('[data-hf-trigger]');
     if (trig) {
       e.stopPropagation();
-      const level = trig.getAttribute('data-hf-trigger');
-      const menu = root.querySelector(`[data-hf-menu="${level}"]`);
-      const wasOpen = menu.classList.contains('open');
-      root.querySelectorAll('.hf-dropdown.open').forEach(m => m.classList.remove('open'));
-      root.querySelectorAll('.hf-trigger.open').forEach(t => t.classList.remove('open'));
+      var level = trig.getAttribute('data-hf-trigger');
+      var menu = root.querySelector('[data-hf-menu="' + level + '"]');
+      var wasOpen = menu.classList.contains('open');
+      root.querySelectorAll('.hf-dropdown.open').forEach(function(m) { m.classList.remove('open'); });
+      root.querySelectorAll('.hf-trigger.open').forEach(function(t) { t.classList.remove('open'); });
       if (!wasOpen) {
         menu.classList.add('open');
         trig.classList.add('open');
-        const si = menu.querySelector('.hf-search-input');
-        if (si) setTimeout(() => si.focus(), 20);
+        var si = menu.querySelector('.hf-search-input');
+        if (si) setTimeout(function() { si.focus(); }, 20);
       }
       return;
     }
 
-    const selAllBtn = e.target.closest('[data-hf-select-all]');
+    var selAllBtn = e.target.closest('[data-hf-select-all]');
     if (selAllBtn) {
       e.stopPropagation();
-      const level = selAllBtn.getAttribute('data-hf-select-all');
-      const opts = getAvailableValues(level);
-      state[level] = new Set(opts.map(o => o.value));
+      var sLevel = selAllBtn.getAttribute('data-hf-select-all');
+      var opts = getAvailableValues(sLevel);
+      state[sLevel] = new Set(opts.map(function(o) { return o.value; }));
       renderAll();
       return;
     }
 
-    const clrBtn = e.target.closest('[data-hf-clear]');
+    var clrBtn = e.target.closest('[data-hf-clear]');
     if (clrBtn) {
       e.stopPropagation();
-      const level = clrBtn.getAttribute('data-hf-clear');
-      state[level].clear();
+      var cLevel = clrBtn.getAttribute('data-hf-clear');
+      state[cLevel].clear();
       renderAll();
       return;
     }
@@ -526,24 +713,24 @@
   });
 
   root.addEventListener('change', function(e) {
-    const cb = e.target.closest('[data-hf-cb]');
+    var cb = e.target.closest('[data-hf-cb]');
     if (!cb) return;
-    const level = cb.getAttribute('data-hf-cb');
+    var level = cb.getAttribute('data-hf-cb');
     if (cb.checked) state[level].add(cb.value);
     else state[level].delete(cb.value);
     renderAll();
   });
 
   root.addEventListener('input', function(e) {
-    const si = e.target.closest('[data-hf-search]');
+    var si = e.target.closest('[data-hf-search]');
     if (!si) return;
     renderLevel(si.getAttribute('data-hf-search'));
   });
 
   document.addEventListener('click', function(e) {
     if (!root.contains(e.target)) {
-      root.querySelectorAll('.hf-dropdown.open').forEach(m => m.classList.remove('open'));
-      root.querySelectorAll('.hf-trigger.open').forEach(t => t.classList.remove('open'));
+      root.querySelectorAll('.hf-dropdown.open').forEach(function(m) { m.classList.remove('open'); });
+      root.querySelectorAll('.hf-trigger.open').forEach(function(t) { t.classList.remove('open'); });
     }
   });
 
